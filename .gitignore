@@ -1,0 +1,17 @@
+# paid font (Grilli Type): not redistributable; the ÅRT ĈLUB name falls back to Jost without it
+fonts/GT-Cinetype-*
+
+# the video, its encrypted stream and the key never go in the repository
+*.mp4
+*.mov
+*.tkv
+*.m3u8
+*.key
+keyinfo.txt
+ASR_hls/
+ASR_hls_key/
+
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini

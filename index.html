@@ -1,0 +1,2134 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>A Separate Reality (Anguilines)</title>
+    <base target="_blank" />
+    <!-- every link on the page opens in a new tab -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // phones get no 3D room: just the video, flat, at the screen's width, with the text below it.
+      // A phone = a touch screen whose short side is under 768 px (tablets and desktops keep the 3D view).
+      // ?mobile=1 / ?mobile=0 forces either layout (for testing).
+      (function () {
+        var q = new URLSearchParams(location.search).get("mobile");
+        var phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 768;
+        if (q === "1" || (q !== "0" && phone)) document.documentElement.classList.add("mobile");
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        font:
+          12px system-ui,
+          sans-serif;
+        color: #ddd;
+      }
+      /* desktop: the page scrolls (only when the text panel is taller than the window); the 3D view stays fixed behind it */
+      html:not(.mobile) {
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+      }
+      html:not(.mobile) body {
+        overflow: visible;
+      }
+      html:not(.mobile) canvas {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 0;
+      }
+      /* layer order above the 3D view: text panel, then the controls / language button / hints, then the language menu */
+      #title {
+        z-index: 1;
+      }
+      #bar,
+      #langBtn,
+      #unmuteHint {
+        z-index: 2;
+      }
+      /* ---- YouTube-style bottom bar ---- */
+      /* left / right are set by script so the bar is centered under the 3D render (see placeBar) */
+      /* --near (set by script, 0..1) = how far down the window the mouse is, toward the controls: the bar's
+   transparency and brightness are both multiplied by it (0 at the top of the window, full at the bar) */
+      #bar {
+        position: fixed;
+        left: 16px;
+        right: 64px;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 22px 0 12px;
+        opacity: var(--near, 1);
+        filter: brightness(var(--near, 1));
+        transition:
+          opacity 0.12s,
+          filter 0.12s;
+        user-select: none;
+      }
+      /* each control: 80% transparent (opacity .2), 20% transparent (opacity .8) while hovered */
+      #bar > * {
+        opacity: 0.2;
+        transition: opacity 0.2s;
+      }
+      #bar > *:hover,
+      #tl.drag {
+        opacity: 0.8;
+      }
+      /* no mouse movement for 1 s -> fully transparent */
+      #bar.idle {
+        opacity: 0;
+        transition:
+          opacity 0.5s,
+          filter 0.5s;
+      }
+      #bar button {
+        background: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+        color: #d4d4d4;
+        display: flex;
+        align-items: center;
+      }
+      #bar svg {
+        width: 26px;
+        height: 26px;
+        fill: currentColor;
+      }
+      #time {
+        color: #d4d4d4;
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      #tl {
+        position: relative;
+        flex: 1;
+        height: 16px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+      }
+      #tl .track,
+      #tl .buf,
+      #tl .prog {
+        position: absolute;
+        left: 0;
+        height: 3px;
+        border-radius: 2px;
+        transition: height 0.12s;
+      }
+      #tl .track {
+        right: 0;
+        background: rgba(255, 255, 255, 0.4);
+      }
+      #tl .buf {
+        background: rgba(255, 255, 255, 0.6);
+        width: 0;
+      }
+      #tl .prog {
+        background: #e6e6e6;
+        width: 0;
+      }
+      #tl .knob {
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        margin-left: -6px;
+        border-radius: 50%;
+        background: rgba(235, 235, 235, 0.9);
+        transform: scale(0);
+        transition: transform 0.12s;
+        left: 0;
+      }
+      #tl:hover .track,
+      #tl:hover .buf,
+      #tl:hover .prog,
+      #tl.drag .track,
+      #tl.drag .buf,
+      #tl.drag .prog {
+        height: 5px;
+      }
+      #tl:hover .knob,
+      #tl.drag .knob {
+        transform: scale(1);
+      }
+      #tl .tip {
+        position: absolute;
+        bottom: 18px;
+        transform: translateX(-50%);
+        padding: 2px 6px;
+        border-radius: 3px;
+        background: rgba(20, 20, 20, 0.8);
+        color: #ddd;
+        font-size: 11px;
+        display: none;
+        pointer-events: none;
+      }
+      #tl:hover .tip {
+        display: block;
+      }
+      #volwrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      #vol {
+        width: 0;
+        opacity: 0;
+        transition:
+          width 0.2s,
+          opacity 0.2s;
+        accent-color: #ccc;
+        height: 3px;
+        margin: 0;
+      }
+      #volwrap:hover #vol,
+      #vol:focus {
+        width: 72px;
+        opacity: 0.75;
+      }
+      /* language selector: on its own in the bottom-right corner, apart from the player controls;
+   always shown at 50% transparency, fully opaque while hovered (it does not fade with the mouse-idle timer) */
+      #langBtn {
+        position: fixed;
+        right: 16px;
+        bottom: 12px;
+        height: 52px;
+        min-width: 52px;
+        background: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+        color: #d4d4d4;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font:
+          600 24px Jost,
+          system-ui,
+          sans-serif;
+        letter-spacing: 0.06em;
+        opacity: 0.5;
+        transition: opacity 0.2s;
+        user-select: none;
+      }
+      #langBtn:hover,
+      #langBtn[aria-expanded="true"] {
+        opacity: 1;
+      }
+      /* language menu: pops up above the language button */
+      #langMenu {
+        position: fixed;
+        right: 10px;
+        bottom: 72px;
+        display: none;
+        flex-direction: column;
+        padding: 6px 0;
+        border-radius: 6px;
+        background: rgba(15, 15, 17, 0.88);
+        backdrop-filter: blur(6px);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+        z-index: 10;
+        min-width: 130px;
+      }
+      #langMenu.open {
+        display: flex;
+      }
+      #langMenu button {
+        background: none;
+        border: 0;
+        margin: 0;
+        padding: 7px 16px;
+        text-align: left;
+        cursor: pointer;
+        font:
+          300 14px Jost,
+          system-ui,
+          sans-serif;
+        color: rgba(230, 230, 230, 0.75);
+        display: flex;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      #langMenu button:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+      }
+      #langMenu button[aria-checked="true"] {
+        color: #fff;
+        font-weight: 600;
+      }
+      #langMenu button span {
+        opacity: 0.45;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+      }
+      /* ---- phones: the raw video in 2D at the screen's width, the text scrolling underneath it ---- */
+      #vid2d {
+        display: none;
+      }
+      html.mobile,
+      html.mobile body {
+        height: auto;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+      html.mobile canvas {
+        display: none;
+      }
+      html.mobile #vid2d {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: #000;
+      }
+      html.mobile #bar {
+        left: 16px;
+        right: 84px;
+      }
+      #unmuteHint {
+        position: fixed;
+        left: 50%;
+        bottom: 64px;
+        transform: translateX(-50%);
+        padding: 5px 10px;
+        border-radius: 14px;
+        background: rgba(20, 20, 20, 0.7);
+        color: #ccc;
+        font-size: 12px;
+        display: none;
+        pointer-events: none;
+      }
+    </style>
+    <style>
+      /* Jost (SIL Open Font License, see fonts/OFL.txt), bundled with the page: variable weight 100-900, upright + italic */
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-latin.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+          U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-latin-ext.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+          U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-Italic-latin.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: italic;
+        font-display: swap;
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+          U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-Italic-latin-ext.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: italic;
+        font-display: swap;
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+          U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-cyrillic.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+        unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+      }
+      @font-face {
+        font-family: "Jost";
+        src: url(fonts/Jost-Italic-cyrillic.woff2) format("woff2");
+        font-weight: 100 900;
+        font-style: italic;
+        font-display: swap;
+        unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+      }
+      /* GT Cinetype Regular (Art Club's identity font), used only for the Art Club name in the premiere line
+   (a link to the exhibit page; stays Regular weight since only that weight is bundled) */
+      @font-face {
+        font-family: "GT Cinetype";
+        src: url(fonts/GT-Cinetype-Regular.woff2) format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+      #title .ac {
+        font-family: "GT Cinetype", "Jost", sans-serif;
+        font-weight: 400;
+        font-style: normal;
+      }
+      /* title in the empty space on the right */
+      /* centered on the point 3/4 of the way across the screen (right quarter), vertically centered */
+      /* top (--ty) is set by script: centered while the panel fits the window, otherwise a margin below the top of the
+   page, and the page scrolls to reach the rest; the transparent bottom border keeps room clear of the controls */
+      #title {
+        position: absolute;
+        left: var(--cx, 50%);
+        top: var(--ty, 50%);
+        transform: translateX(-50%);
+        border-bottom: 72px solid transparent;
+        width: max-content;
+        text-align: center;
+        pointer-events: none;
+        user-select: none;
+        font-family:
+          "Jost",
+          -apple-system,
+          "Segoe UI",
+          Helvetica,
+          Arial,
+          sans-serif;
+        color: #fff;
+        line-height: 1.25;
+        /* soft dark glow hugging the letters so they read over the bright artwork */
+        text-shadow:
+          0 0 6px rgba(0, 0, 0, 0.9),
+          0 0 18px rgba(0, 0, 0, 0.75),
+          0 2px 30px rgba(0, 0, 0, 0.6);
+      }
+      #title .main {
+        font-size: 54px;
+        max-width: var(--colW, 460px);
+        margin: 0 auto;
+        font-weight: 400;
+        font-style: italic;
+      }
+      /* "(Anguilines)" sits inline on the title line at its own size; it wraps to the next line when it doesn't fit */
+      #title .sub {
+        font-size: 38px;
+        font-style: italic;
+        color: #fff;
+      }
+      /* artist statement under the title: types out character by character after the title */
+      /* statement + credit: column width (30vw) and font size (vw) scale together, so below 1280px wide the block
+   keeps exactly the look it has at 1280 (same line breaks), only smaller. 15px / 13.5px at 1280px. */
+      #title .premiere {
+        width: var(--colW, 460px);
+        margin: 1em auto 0;
+        text-align: left;
+        font-size: 20px;
+        font-weight: 300;
+        line-height: 1.55;
+        color: rgba(255, 255, 255, 0.9);
+      }
+      #title .statement {
+        width: var(--colW, 460px);
+        margin: 1.3em auto 0;
+        text-align: left;
+        font-size: 20px;
+        font-weight: 300;
+        line-height: 1.55;
+        color: rgba(255, 255, 255, 0.9);
+      }
+      /* typed characters (statement + credit): hold their place, invisible until typed */
+      #title .c {
+        visibility: hidden;
+      }
+      #title .c.on {
+        visibility: visible;
+      }
+      /* whole words (Arabic) fade in / out instead of scrambling */
+      #title .c.word {
+        visibility: visible;
+        opacity: 0;
+        transition: opacity 0.35s;
+      }
+      #title .c.word.on {
+        opacity: 1;
+      }
+      /* Jost has no Arabic, Chinese or Japanese letters: those come from the system's own fonts (Latin stays Jost) */
+      #title [lang="ar"] {
+        font-family: "Jost", "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", "Tahoma", sans-serif;
+        line-height: 1.75;
+      }
+      #title [lang="zh"] {
+        font-family: "Jost", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      }
+      #title [lang="ja"] {
+        font-family: "Jost", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "YuGothic", "Meiryo",
+          "Noto Sans JP", sans-serif;
+      }
+      #title [dir="rtl"] {
+        text-align: right;
+      }
+      #title .thanks b[dir="rtl"] {
+        text-align: center;
+      }
+      /* section credit under the statement, typed out as the playhead enters each section */
+      #title .credit {
+        width: var(--colW, 460px);
+        margin: 1.2em auto 0;
+        text-align: left;
+        min-height: 3.2em;
+        font-size: 18px;
+        font-weight: 300;
+        line-height: 1.5;
+        color: rgba(255, 255, 255, 0.85);
+        transition: opacity 0.6s;
+      }
+      #title .credit.out {
+        opacity: 0;
+      }
+      #title .credit .head {
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        margin-bottom: 0.25em;
+        color: #fff;
+      }
+      /* special thanks: smaller, under the section credit */
+      #title .thanks {
+        width: var(--colW, 460px);
+        margin: 1.1em auto 0;
+        text-align: left;
+        font-size: 14px;
+        font-weight: 300;
+        line-height: 1.5;
+        color: rgba(255, 255, 255, 0.85);
+      }
+      #title .thanks b {
+        display: block;
+        text-align: center;
+        font-weight: 600;
+        color: #fff;
+        margin-bottom: 0.35em;
+      }
+      /* names in two columns, filled top-to-bottom (4 per column) */
+      #title .thanks .names {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: repeat(4, auto);
+        grid-auto-flow: column;
+        column-gap: 1.4em;
+        text-align: center;
+      }
+      /* links stay clickable even though the title block lets drags through to the 3D view */
+      /* the text itself is selectable / copyable; the padding around it still lets drags through
+   to the 3D view */
+      #title .main,
+      #title .sub,
+      #title .statement,
+      #title .premiere,
+      #title .credit,
+      #title .thanks {
+        pointer-events: auto;
+        user-select: text;
+        -webkit-user-select: text;
+        cursor: text;
+      }
+      #title ::selection {
+        background: rgba(255, 255, 255, 0.88);
+        color: #000;
+        text-shadow: none;
+      }
+      /* links: bold, no underline (the light body text is 300, so 600 stands out clearly) */
+      #title a {
+        pointer-events: auto;
+        color: #fff;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      #title a:hover {
+        text-decoration: underline;
+        text-underline-offset: 0.18em;
+      }
+      /* letters being typed/scrambled: fixed width (set by script to the final glyph's width) so nothing reflows */
+      #title .g {
+        display: inline-block;
+        text-align: center;
+        white-space: pre;
+      }
+      #title .w {
+        white-space: nowrap;
+      } /* a word's letters stay together on one line */
+      /* gray text panel, 80% transparent, behind the text; fades in with the first character */
+      #title {
+        padding: 18px 32px 28px;
+      } /* top 18px, sides 32px (panel edge to text), bottom 28px */
+      /* feathered edges: the gray is solid over the panel, then fades to nothing over --feather beyond each edge
+   (--feather = 2 x 32px margin + text box width / 5, set by script) */
+      #title::after {
+        content: "";
+        position: absolute;
+        inset: calc(-1 * var(--feather, 110px));
+        z-index: -1;
+        background: rgba(0, 0, 0, 0.5);
+        -webkit-mask-image: linear-gradient(
+            to right,
+            transparent,
+            #000 var(--feather, 110px),
+            #000 calc(100% - var(--feather, 110px)),
+            transparent
+          ),
+          linear-gradient(
+            to bottom,
+            transparent,
+            #000 var(--feather, 110px),
+            #000 calc(100% - var(--feather, 110px)),
+            transparent
+          );
+        -webkit-mask-composite: source-in;
+        mask-image: linear-gradient(
+            to right,
+            transparent,
+            #000 var(--feather, 110px),
+            #000 calc(100% - var(--feather, 110px)),
+            transparent
+          ),
+          linear-gradient(
+            to bottom,
+            transparent,
+            #000 var(--feather, 110px),
+            #000 calc(100% - var(--feather, 110px)),
+            transparent
+          );
+        mask-composite: intersect;
+        pointer-events: none;
+        transition: opacity 0.3s;
+      }
+      #title.typing::after {
+        opacity: 0;
+      }
+      /* phones: the text is an ordinary block under the video, full width, a little smaller; room left at the bottom for the controls */
+      html.mobile #title {
+        position: relative;
+        left: auto;
+        top: auto;
+        transform: none;
+        width: auto;
+        padding: 22px 20px 110px;
+        border-bottom: 0;
+        --colW: 100%;
+      }
+      html.mobile #title::after {
+        display: none;
+      }
+      html.mobile #title .main {
+        font-size: clamp(30px, 9vw, 54px);
+      }
+      html.mobile #title .sub {
+        font-size: clamp(23px, 6.8vw, 38px);
+      }
+      html.mobile #title .statement,
+      html.mobile #title .premiere {
+        font-size: 17px;
+      }
+      html.mobile #title .credit {
+        font-size: 15.5px;
+      }
+      html.mobile #title .thanks {
+        font-size: 13px;
+      }
+    </style>
+    <!-- hls.js: plays the encrypted HLS stream (AES-128 .tkv chunks) through Media Source, so the video can still be
+     drawn onto the 3D wall and floor -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="bar">
+      <button id="play" title="Play / pause (Space)"></button>
+      <div id="tl">
+        <div class="track"></div>
+        <div class="buf"></div>
+        <div class="prog"></div>
+        <div class="knob"></div>
+        <div class="tip"></div>
+      </div>
+      <span id="time">0:00 / 0:00</span>
+      <div id="volwrap">
+        <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Volume" /><button
+          id="mute"
+          title="Mute (M)"
+        ></button>
+      </div>
+    </div>
+    <button id="langBtn" title="Language" aria-haspopup="menu" aria-expanded="false">EN</button>
+    <div id="langMenu" role="menu" aria-label="Language">
+      <button role="menuitemradio" data-lang="en">English <span>EN</span></button>
+      <button role="menuitemradio" data-lang="es">Español <span>ES</span></button>
+      <button role="menuitemradio" data-lang="fr">Français <span>FR</span></button>
+      <button role="menuitemradio" data-lang="de">Deutsch <span>DE</span></button>
+      <button role="menuitemradio" data-lang="ru">Русский <span>RU</span></button>
+      <button role="menuitemradio" data-lang="ar"><bdi lang="ar">العربية</bdi> <span>AR</span></button>
+      <button role="menuitemradio" data-lang="zh"><bdi lang="zh">中文</bdi> <span>ZH</span></button>
+      <button role="menuitemradio" data-lang="ja"><bdi lang="ja">日本語</bdi> <span>JA</span></button>
+    </div>
+    <div id="unmuteHint">Click anywhere for sound</div>
+    <div id="title" aria-label="A Separate Reality (Anguilines)">
+      <div class="main">A Separate Reality <i class="sub">(Anguilines)</i></div>
+      <p class="statement">
+        A collaboration with <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a>,
+        a Houston-based street artist with dozens of murals around his home city. Capturing hundreds of photographs of
+        these Houston murals to train a custom LoRA model, this piece celebrates Indigenous cultural identity and
+        resilience in the algorithmic age. While many neural networks are trained on stolen works of art and governed by
+        the logics of data colonialism, <i>Anguilines</i> is made by taking agency over these technologies to have us
+        rethink them as tools for decolonization.
+      </p>
+      <p class="premiere">
+        Shown at the premiere of
+        <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener"
+          >ÅRT ĈLUB</a
+        >
+        from November 2024 - May 2026.
+      </p>
+      <div class="credit" aria-live="polite">
+        <div class="head"></div>
+        <div class="body"></div>
+      </div>
+      <div class="thanks">
+        <b>Special thanks:</b>
+        <div class="names">
+          <span>Danza Azteca Itzcoatl Tezcatlipoca</span><span>Christopher Stevens</span><span>David Boynton</span
+          ><span><a href="https://www.linadib.com/" target="_blank" rel="noopener">Lina Dib</a></span
+          ><span><a href="https://dotsimulate.com/" target="_blank" rel="noopener">dotsimulate</a></span
+          ><span>DJ Sayeed</span><span>Wane Manual</span><span>Evan Coleman</span>
+        </div>
+      </div>
+    </div>
+    <script>
+      // ===== Type-and-scramble text engine (Jost) =====
+      // Inspired by Daniel Shiffman's DNA / evolving-phrase sketch (The Nature of Code). Every character starts as a
+      // random glyph and changes each step until it finds its target:
+      //   phase 1: any character in Jost's full set, until it lands on the right LETTER (accents/case ignored)
+      //   phase 2: random accent + case variants of that letter (a, à, á, â, ä, A, À ...), until the exact one
+      // Each phase is capped in time so rare letters / punctuation still finish.
+      // Order on the page: title (1/30 s steps) -> statement (1/60 s steps) -> section credit (1/60 s steps).
+      (function () {
+        "use strict";
+        const SCRAMBLE = true; // false = plain type-out, no randomizer
+        const WAIT_MS = 500; // pause after page load before the title starts
+        const TITLE_STEP_MS = 1000 / 30; // title: one new character + one glyph change every 1/30 s
+        const TEXT_STEP_MS = 1000 / 60; // statement + credit: every 1/60 s
+        const WORD_STEPS = 4; // whole words (Arabic) appear one every 4 steps (~15 words/s), each fading in
+        // Solve time: every character draws its own, from a wide, skewed (log-normal) spread, so some snap into place
+        // almost instantly and some take seconds. It is split at random between the two phases; a lucky early hit
+        // can still finish a phase sooner.
+        // after landing, each TITLE character has this chance per step (1/30 s) to scramble again
+        const REROLL_CHANCE = 0.0001; // 0.01%
+        // solve-time profiles (ms): the title takes its time; the statement / credits / dissolve resolve quicker
+        const TITLE_SOLVE = { median: 900, spread: 0.95, min: 40, max: 5000 };
+        const TEXT_SOLVE = { median: 350, spread: 0.95, min: 20, max: 1500 };
+        function solveTime(p = TEXT_SOLVE) {
+          const z = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()); // normal(0,1)
+          return Math.min(p.max, Math.max(p.min, p.median * Math.exp(p.spread * z)));
+        }
+        function setCaps(c, p) {
+          const T = solveTime(p),
+            split = 0.25 + 0.6 * Math.random();
+          c.capSearch = T * split;
+          c.capAccent = T * (1 - split);
+        }
+
+        const titleEl = document.getElementById("title");
+        document.title = "A Separate Reality (Anguilines)";
+
+        // ---- languages: the plain statement / credit / hint text is translated; the title, names, bold and italic stay as written
+        const LANGS = ["en", "es", "fr", "de", "ru", "ar", "zh", "ja"];
+        const statementEl = titleEl.querySelector(".statement");
+        const STATEMENT = {
+          en: statementEl.innerHTML.replace(/\s+/g, " ").trim(), // source line breaks / indents -> single spaces
+          es: 'Una colaboración con <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a>, artista urbano de Houston con decenas de murales en su ciudad natal. Capturando cientos de fotografías de estos murales de Houston para entrenar un modelo LoRA personalizado, esta obra celebra la identidad cultural y la resiliencia indígenas en la era algorítmica. Mientras muchas redes neuronales se entrenan con obras de arte robadas y se rigen por las lógicas del colonialismo de datos, <i>Anguilines</i> nace de tomar el control de estas tecnologías para invitarnos a repensarlas como herramientas de descolonización.',
+          fr: 'Une collaboration avec <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a>, artiste de rue basé à Houston, auteur de dizaines de fresques murales dans sa ville natale. En capturant des centaines de photographies de ces fresques de Houston pour entraîner un modèle LoRA personnalisé, cette œuvre célèbre l’identité culturelle et la résilience autochtones à l’ère algorithmique. Alors que de nombreux réseaux neuronaux sont entraînés sur des œuvres d’art volées et régis par les logiques du colonialisme des données, <i>Anguilines</i> se réapproprie ces technologies pour nous amener à les repenser comme des outils de décolonisation.',
+          ru: 'Совместный проект с <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a> — уличным художником из Хьюстона, автором десятков муралов в родном городе. Сотни фотографий этих хьюстонских муралов легли в основу собственной модели LoRA, а сама работа прославляет культурную идентичность и стойкость коренных народов в алгоритмическую эпоху. В то время как многие нейросети обучаются на украденных произведениях искусства и подчиняются логике колониализма данных, <i>Anguilines</i> создана путём обретения контроля над этими технологиями, чтобы мы переосмыслили их как инструменты деколонизации.',
+          de: 'Eine Zusammenarbeit mit <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a>, einem Straßenkünstler aus Houston mit Dutzenden Wandbildern in seiner Heimatstadt. Für ein eigens trainiertes LoRA-Modell wurden Hunderte Fotografien dieser Wandbilder in Houston aufgenommen; das Werk feiert indigene kulturelle Identität und Resilienz im algorithmischen Zeitalter. Während viele neuronale Netze mit gestohlenen Kunstwerken trainiert werden und den Logiken des Datenkolonialismus unterliegen, eignet sich <i>Anguilines</i> diese Technologien an, damit wir sie als Werkzeuge der Dekolonisierung neu denken.',
+          ar: 'تعاون مع <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a>، فنان شارع مقيم في هيوستن له عشرات الجداريات في مدينته. من خلال التقاط مئات الصور لهذه الجداريات في هيوستن لتدريب نموذج LoRA مخصص، يحتفي هذا العمل بالهوية الثقافية للشعوب الأصلية وصمودها في العصر الخوارزمي. وبينما تُدرَّب شبكات عصبية كثيرة على أعمال فنية مسروقة ويحكمها منطق استعمار البيانات، صُنع <i>Anguilines</i> بامتلاك زمام هذه التقنيات، ليدعونا إلى إعادة التفكير فيها بوصفها أدوات لإنهاء الاستعمار.',
+          zh: '与 <a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a> 合作完成。他是一位来自休斯顿的街头艺术家，在家乡创作了数十幅壁画。本作品拍摄了数百张休斯顿壁画的照片，用以训练定制的 LoRA 模型，颂扬算法时代原住民的文化身份与韧性。当许多神经网络以盗用的艺术作品训练、受数据殖民主义的逻辑支配时，<i>Anguilines</i> 则通过掌握这些技术的主导权而诞生，促使我们将其重新思考为去殖民化的工具。',
+          ja: '<a href="https://www.danielanguilu.io/" target="_blank" rel="noopener">Daniel Anguilu</a> とのコラボレーション。彼はヒューストンを拠点とするストリートアーティストで、地元に数十点の壁画を手がけています。これらのヒューストンの壁画を数百枚撮影して独自の LoRA モデルを学習させた本作は、アルゴリズムの時代における先住民の文化的アイデンティティとレジリエンスを讃えます。多くのニューラルネットワークが盗用された芸術作品で学習され、データ植民地主義の論理に支配されるなか、<i>Anguilines</i> はこれらの技術の主導権を取り戻すことで生まれ、それらを脱植民地化のための道具として捉え直すよう私たちに促します。',
+        };
+        const HINT = {
+          en: "Click anywhere for sound",
+          es: "Haz clic en cualquier lugar para activar el sonido",
+          fr: "Cliquez n’importe où pour activer le son",
+          ru: "Нажмите в любом месте, чтобы включить звук",
+          de: "Irgendwo klicken, um den Ton einzuschalten",
+          ar: "انقر في أي مكان لتشغيل الصوت",
+          zh: "点击任意位置开启声音",
+          ja: "どこかをクリックすると音声が流れます",
+        };
+        const THANKS = {
+          en: "Special thanks:",
+          es: "Agradecimientos especiales:",
+          fr: "Remerciements particuliers :",
+          ru: "Особая благодарность:",
+          de: "Besonderer Dank:",
+          ar: "شكر خاص:",
+          zh: "特别感谢：",
+          ja: "スペシャルサンクス：",
+        };
+        const thanksHead = titleEl.querySelector(".thanks b");
+        const premiereEl = titleEl.querySelector(".premiere");
+        const PREMIERE = {
+          en: 'Shown at the premiere of <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> from November 2024 - May 2026.',
+          es: 'Exhibido en el estreno de <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de noviembre de 2024 a mayo de 2026.',
+          fr: 'Présenté lors de l’inauguration d’<a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de novembre 2024 à mai 2026.',
+          ru: 'Показано на открытии <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, с ноября 2024 по май 2026 года.',
+          de: 'Gezeigt bei der Premiere von <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> von November 2024 bis Mai 2026.',
+          ar: 'عُرض في افتتاح <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> من نوفمبر 2024 إلى مايو 2026.',
+          zh: '于 <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> 首展期间展出（2024 年 11 月至 2026 年 5 月）。',
+          ja: '<a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> のオープニング展にて展示（2024年11月〜2026年5月）。',
+        };
+        let lang = "en";
+        try {
+          const v = localStorage.getItem("lang");
+          if (LANGS.includes(v)) lang = v;
+        } catch (e) {}
+        window.LANG = lang;
+        function applyLangChrome() {
+          document.documentElement.lang = lang;
+          document.getElementById("langBtn").textContent = lang.toUpperCase();
+          document.getElementById("unmuteHint").textContent = HINT[lang];
+          for (const b of document.querySelectorAll("#langMenu [data-lang]"))
+            b.setAttribute("aria-checked", b.dataset.lang === lang);
+        }
+        // each translated block carries its own lang (picks the right fallback font: Arabic / Chinese / Japanese) and
+        // direction, so text that is still dissolving keeps its old language's look while the new one is typed in
+        const RTL = new Set(["ar"]);
+        function markLang(el, l) {
+          el.lang = l;
+          el.dir = RTL.has(l) ? "rtl" : "ltr";
+        }
+        window.markLang = markLang;
+        statementEl.innerHTML = STATEMENT[lang];
+        premiereEl.innerHTML = PREMIERE[lang];
+        thanksHead.textContent = THANKS[lang];
+        markLang(statementEl, lang);
+        markLang(premiereEl, lang);
+        markLang(thanksHead, lang);
+        applyLangChrome();
+        // Chinese / Japanese characters scramble through other characters of the same text (not Latin letters)
+        const isCJK = (ch) => /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/.test(ch);
+        const CJK_POOLS = {};
+        function cjkPool(l) {
+          if (!CJK_POOLS[l]) {
+            const src = (STATEMENT[l] || "") + (PREMIERE[l] || "") + (THANKS[l] || "") + (HINT[l] || "");
+            CJK_POOLS[l] = [...new Set([...src].filter((ch) => isCJK(ch) && !/[\u3000-\u303f\uff00-\uffef]/.test(ch)))];
+          }
+          return CJK_POOLS[l].length ? CJK_POOLS[l] : null;
+        }
+
+        // base letter: strip accents, ignore case (a, à, Á -> "a"); undecomposable letters (ø, ł, ß, æ) are their own
+        const base = (ch) => ch.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase() || ch;
+        const isSpace = (ch) => /\s/.test(ch);
+
+        // Jost's character set: a glyph Jost really has measures the same whatever fallback is behind it
+        function jostCharacters() {
+          const ranges = [
+            [0x21, 0x7e],
+            [0xa1, 0x24f],
+            [0x250, 0x2af],
+            [0x2b0, 0x2ff],
+            [0x1d00, 0x1dbf],
+            [0x1e00, 0x1eff],
+            [0x2000, 0x206f],
+            [0x20a0, 0x20c0],
+            [0x2100, 0x214f],
+            [0x2190, 0x2199],
+            [0x2212, 0x2215],
+            [0x2c60, 0x2c7f],
+            [0xa720, 0xa7ff],
+            [0x400, 0x45f],
+            [0x490, 0x491],
+            [0x4b0, 0x4b1],
+          ];
+          const ctx = document.createElement("canvas").getContext("2d");
+          const w = (ch, fb) => {
+            ctx.font = "64px Jost," + fb;
+            return ctx.measureText(ch).width;
+          };
+          const out = [];
+          for (const [a, b] of ranges)
+            for (let cp = a; cp <= b; cp++) {
+              const ch = String.fromCodePoint(cp);
+              if (/[\s\p{M}\p{C}]/u.test(ch)) continue;
+              const m = w(ch, "monospace");
+              if (m > 0 && m === w(ch, "serif") && m === w(ch, "cursive")) out.push(ch);
+            }
+          return out;
+        }
+
+        // Split an element's text into one hidden span per character (keeping links / italics around them).
+        // Spaces stay ordinary inline text so lines still wrap between words.
+        function split(root) {
+          const chars = [];
+          const holder = root.closest("[lang]") || document.documentElement;
+          const words = !!root.closest('[dir="rtl"]'); // right-to-left text (Arabic): whole words, faded in, no scramble
+          const pool = cjkPool(holder.lang); // Chinese / Japanese: scramble through that language's characters
+          (function wrap(node) {
+            for (const n of [...node.childNodes]) {
+              if (n.nodeType === 3) {
+                const frag = document.createDocumentFragment();
+                if (words) {
+                  // Arabic letters change shape depending on their neighbours and the line runs right to left: a word
+                  // has to stay one piece of ordinary text, so each word appears as a unit
+                  for (const part of n.textContent.split(/(\s+)/)) {
+                    if (!part) continue;
+                    const el = document.createElement("span");
+                    el.textContent = part;
+                    el.className = isSpace(part) ? "c" : "c word";
+                    frag.appendChild(el);
+                    chars.push({ el, target: part, phase: 0, word: !isSpace(part) });
+                  }
+                  n.replaceWith(frag);
+                  continue;
+                }
+                // letters are grouped into one no-wrap span per word, so lines only ever break at spaces
+                // (Chinese / Japanese have no spaces: each of their characters stands alone so a line can break anywhere)
+                let word = null;
+                for (const ch of n.textContent) {
+                  const el = document.createElement("span");
+                  el.textContent = ch;
+                  if (isSpace(ch)) {
+                    el.className = "c";
+                    frag.appendChild(el);
+                    word = null;
+                  } else if (isCJK(ch)) {
+                    el.className = "c g";
+                    frag.appendChild(el);
+                    word = null;
+                  } else {
+                    el.className = "c g";
+                    if (!word) {
+                      word = document.createElement("span");
+                      word.className = "w";
+                      frag.appendChild(word);
+                    }
+                    word.appendChild(el);
+                  }
+                  chars.push({ el, target: ch, phase: 0, pool: isCJK(ch) ? pool : null });
+                }
+                n.replaceWith(frag);
+              } else wrap(n);
+            }
+          })(root);
+          return chars;
+        }
+        // Freeze every letter at its final glyph's width (in em, so it scales with the font size):
+        // the flickering glyphs then never re-wrap or shift the text.
+        function freeze(chars) {
+          const fixed = (c) => !isSpace(c.target) && !c.word; // whole words (Arabic) aren't scrambled: nothing to freeze
+          const widths = chars.map((c) =>
+            fixed(c) ? c.el.getBoundingClientRect().width / parseFloat(getComputedStyle(c.el).fontSize) : 0,
+          );
+          chars.forEach((c, i) => {
+            if (fixed(c)) c.el.style.width = widths[i] + "em";
+          });
+        }
+
+        let ALL = [],
+          FAMILIES = {};
+        const pick = (arr, not) => {
+          let c,
+            n = 0;
+          do c = arr[(Math.random() * arr.length) | 0];
+          while (c === not && ++n < 8);
+          return c;
+        };
+
+        // Type `chars` out one per step and scramble each into place.
+        // stepMs = null -> one step per screen frame; a number -> fixed-rate steps (e.g. 1/30 s).
+        // reroll = chance per step that a landed character scrambles again (only the title uses it)
+        function run(chars, stepMs, reroll = 0, profile = TEXT_SOLVE) {
+          let cancelled = false,
+            next = 0,
+            clock = performance.now(),
+            resolveDone,
+            resolveTyped,
+            wordWait = 0;
+          const done = new Promise((r) => (resolveDone = r)); // every character has landed
+          const typed = new Promise((r) => (resolveTyped = r)); // every character has appeared (may still be scrambling)
+          for (const c of chars)
+            c.family = FAMILIES[base(c.target)]
+              ? FAMILIES[base(c.target)].concat(FAMILIES[base(c.target)].includes(c.target) ? [] : [c.target])
+              : [c.target];
+          function step(now) {
+            if (next < chars.length && chars[next].word && ++wordWait < WORD_STEPS) {
+              /* next word waits a few steps */
+            } else if (next < chars.length) {
+              wordWait = 0;
+              const c = chars[next++];
+              c.el.classList.add("on");
+              if (SCRAMBLE && !isSpace(c.target) && !c.word) {
+                c.phase = 1;
+                c.t0 = now;
+                c.start = now;
+                setCaps(c, profile);
+                c.el.textContent = pick(c.pool || ALL);
+              } else {
+                c.phase = 3;
+                if (c.word) c.solvedOnce = true;
+              }
+              if (next === chars.length) resolveTyped();
+            }
+            if (!chars.length) resolveTyped();
+            let busy = next < chars.length;
+            for (const c of chars) {
+              if (c.phase === 1) {
+                const ch = now - c.t0 >= c.capSearch ? pick(c.family) : pick(c.pool || ALL, c.el.textContent);
+                c.el.textContent = ch;
+                if (base(ch) === base(c.target)) {
+                  c.phase = 2;
+                  c.t0 = now;
+                }
+              } else if (c.phase === 2) {
+                const ch = now - c.t0 >= c.capAccent ? c.target : pick(c.family, c.el.textContent);
+                c.el.textContent = ch;
+                if (ch === c.target) {
+                  c.phase = 3;
+                  if (!c.solvedOnce) {
+                    c.solvedOnce = true;
+                    c.solveMs = now - c.start;
+                    (window.solveTimes = window.solveTimes || []).push({
+                      ms: c.solveMs,
+                      title: profile === TITLE_SOLVE,
+                    });
+                  } else window.rerolls = (window.rerolls || 0) + 1;
+                }
+              } else if (
+                reroll > 0 &&
+                c.phase === 3 &&
+                SCRAMBLE &&
+                !isSpace(c.target) &&
+                !c.word &&
+                Math.random() < reroll
+              ) {
+                // a settled character occasionally scrambles again and re-solves (fresh random solve time)
+                c.phase = 1;
+                c.t0 = now;
+                c.start = now;
+                setCaps(c, profile);
+                c.el.textContent = pick(ALL, c.target);
+              }
+              if (c.phase === 1 || c.phase === 2) busy = true;
+            }
+            return busy;
+          }
+          let landed = false;
+          (function frame(now) {
+            if (cancelled) return;
+            let busy = true;
+            if (stepMs == null) busy = step(now);
+            else {
+              if (now - clock > 250) clock = now - stepMs; // after a pause (hidden tab, resize) resume, don't burst to catch up
+              let ran = false;
+              while (now - clock >= stepMs) {
+                clock += stepMs;
+                busy = step(now);
+                ran = true;
+              }
+              if (!ran) busy = true;
+            }
+            // "done" = every character has landed at least once (re-scrambles may already be under way by then)
+            if (!landed && next >= chars.length && chars.every((c) => c.solvedOnce || isSpace(c.target) || !SCRAMBLE)) {
+              landed = true;
+              resolveDone();
+            }
+            if (!landed || reroll > 0) requestAnimationFrame(frame); // keep running so characters can re-randomize
+          })(clock);
+          return {
+            done,
+            typed,
+            cancel() {
+              cancelled = true;
+            },
+          };
+        }
+
+        // ---- set up: everything hidden until typed ----
+        const titleChars = split(titleEl.querySelector(".main")); // includes the inline "(Anguilines)"
+        let statementChars = split(statementEl).concat(split(premiereEl)),
+          statementLang = lang,
+          swapping = false;
+        // the special-thanks heading is split on its own (it gets translated); the names are split separately
+        let thanksHeadChars = split(thanksHead),
+          thanksLang = lang,
+          swappingThanks = false;
+        // the names sit in a 2-column grid: drop the source-formatting whitespace between them (and trim inside each
+        // name), otherwise every space would become its own typed span and an extra grid cell
+        const namesEl = titleEl.querySelector(".thanks .names");
+        for (const name of namesEl.children) name.innerHTML = name.innerHTML.replace(/\s+/g, " ").replace(/>\s+|\s+</g, (m) => m.trim()).trim();
+        for (const n of [...namesEl.childNodes]) if (n.nodeType === 3) n.remove();
+        const nameChars = split(namesEl);
+        const thanksChars = thanksHeadChars.concat(nameChars);
+        let titleRun = null; // the title keeps running (re-randomizing); kept so a language switch can restart it
+        titleEl.classList.add("typing");
+
+        const ready = document.fonts
+          .load("italic 400 40px Jost")
+          .then(() => document.fonts.load("300 20px Jost"))
+          .then(() =>
+            Promise.all(
+              ["300 20px Jost", "600 20px Jost", "italic 300 20px Jost"]
+                .map((f) => document.fonts.load(f, "Жж"))
+                .concat(document.fonts.load("400 20px 'GT Cinetype'", "ÅRT ĈLUB Art Club")),
+            ),
+          )
+          .then(() => document.fonts.ready)
+          .then(() => {
+            ALL = jostCharacters();
+            for (const ch of ALL) (FAMILIES[base(ch)] = FAMILIES[base(ch)] || []).push(ch);
+          });
+
+        // the credit (in the 3D page script) uses the same engine once the statement is finished
+        // Dissolve: every visible character waits sqrt(random 0..2) seconds, then scrambles for its own random
+        // time and resolves to a blank space. Resolves when all are blank.
+        function dissolve(chars, stepMs = TEXT_STEP_MS) {
+          return new Promise((resolve) => {
+            const t0 = performance.now();
+            const live = chars.filter(
+              (c) => !isSpace(c.target) && c.el.classList.contains("on") && c.el.textContent !== " ",
+            );
+            for (const c of live) {
+              c.phase = 9;
+              c.outAt = t0 + Math.sqrt(Math.random() * 2) * 1000;
+              c.outEnd = 0;
+              c.gone = false;
+            }
+            if (!live.length) return resolve();
+            let clock = t0;
+            (function frame(now) {
+              if (now - clock > 250) clock = now - stepMs;
+              while (now - clock >= stepMs) {
+                clock += stepMs;
+                for (const c of live) {
+                  if (c.gone || now < c.outAt) continue;
+                  if (c.word) {
+                    c.el.classList.remove("on");
+                    c.gone = true;
+                    continue;
+                  } // a whole word just fades out
+                  if (!c.outEnd) c.outEnd = now + solveTime(TEXT_SOLVE);
+                  if (now >= c.outEnd) {
+                    c.el.textContent = " ";
+                    c.gone = true;
+                  } else c.el.textContent = pick(c.pool || ALL, c.el.textContent);
+                }
+              }
+              if (live.every((c) => c.gone)) resolve();
+              else requestAnimationFrame(frame);
+            })(t0);
+          });
+        }
+        window.TypeScramble = { split, freeze, run, dissolve, ready, TEXT_STEP_MS };
+
+        function swapStatement() {
+          if (swapping || !window.statementDone || statementLang === lang) return;
+          swapping = true;
+          dissolve(statementChars).then(() => {
+            statementLang = lang;
+            statementEl.innerHTML = STATEMENT[lang];
+            premiereEl.innerHTML = PREMIERE[lang];
+            markLang(statementEl, lang);
+            markLang(premiereEl, lang);
+            statementChars = split(statementEl).concat(split(premiereEl));
+            freeze(statementChars);
+            run(statementChars, TEXT_STEP_MS).typed.then(() => {
+              swapping = false;
+              swapStatement();
+            }); // catch a further switch
+          });
+        }
+        function swapThanks() {
+          if (swappingThanks || !window.thanksTyped || thanksLang === lang) return;
+          swappingThanks = true;
+          dissolve(thanksHeadChars).then(() => {
+            thanksLang = lang;
+            thanksHead.textContent = THANKS[lang];
+            markLang(thanksHead, lang);
+            thanksHeadChars = split(thanksHead);
+            freeze(thanksHeadChars);
+            run(thanksHeadChars, TEXT_STEP_MS).typed.then(() => {
+              swappingThanks = false;
+              swapThanks();
+            });
+          });
+        }
+        // Language switch once everything has typed in: ALL the text (title, statement + premiere, section credit,
+        // special thanks) dissolves together, then it is rewritten from top to bottom in the new language, exactly
+        // like the first page load. (A switch while the page is still typing in is caught up block by block instead.)
+        let relangBusy = false;
+        function waitForCredit(then) {
+          // the special thanks waits for the section credit above it to type
+          (function check() {
+            if (!window.creditActive || window.creditTyped) then();
+            else setTimeout(check, 50);
+          })();
+        }
+        function relang() {
+          if (relangBusy) return; // already rewriting: it picks up the newest language when it rebuilds
+          relangBusy = true;
+          window.statementDone = 0;
+          window.creditTyped = false; // the credit (3D page script) re-types after the statement
+          if (titleRun) titleRun.cancel();
+          dissolve(titleChars.concat(statementChars, thanksHeadChars, nameChars)).then(() => {
+            for (const c of titleChars.concat(nameChars)) {
+              // unchanged text: hide it again to retype it
+              c.el.classList.remove("on");
+              c.el.textContent = c.target;
+              c.phase = 0;
+              c.gone = false;
+              c.solvedOnce = false;
+            }
+            statementLang = thanksLang = lang;
+            statementEl.innerHTML = STATEMENT[lang];
+            premiereEl.innerHTML = PREMIERE[lang];
+            markLang(statementEl, lang);
+            markLang(premiereEl, lang);
+            statementChars = split(statementEl).concat(split(premiereEl));
+            freeze(statementChars);
+            thanksHead.textContent = THANKS[lang];
+            markLang(thanksHead, lang);
+            thanksHeadChars = split(thanksHead);
+            freeze(thanksHeadChars);
+            titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE);
+            titleRun.typed
+              .then(() => run(statementChars, TEXT_STEP_MS).typed)
+              .then(() => {
+                window.statementDone = performance.now();
+                waitForCredit(() =>
+                  run(thanksHeadChars.concat(nameChars), TEXT_STEP_MS).typed.then(() => {
+                    relangBusy = false;
+                    if (statementLang !== lang) relang(); // switched again while this was typing
+                  }),
+                );
+              });
+          });
+        }
+        function setLang(l) {
+          lang = l;
+          window.LANG = l;
+          try {
+            localStorage.setItem("lang", l);
+          } catch (e) {}
+          applyLangChrome();
+          if (window.thanksTyped) relang();
+          else {
+            swapStatement();
+            swapThanks();
+          }
+          window.dispatchEvent(new Event("langchange")); // the section credit (3D page script) dissolves + re-types too
+        }
+        // language button opens a menu to pick from (instead of cycling)
+        const langBtn = document.getElementById("langBtn"),
+          langMenu = document.getElementById("langMenu");
+        const openMenu = (open) => {
+          langMenu.classList.toggle("open", open);
+          langBtn.setAttribute("aria-expanded", open);
+          window.langMenuOpen = open;
+          if (open) (langMenu.querySelector('[aria-checked="true"]') || langMenu.querySelector("button")).focus();
+        };
+        langBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMenu(!langMenu.classList.contains("open"));
+        });
+        langMenu.addEventListener("click", (e) => {
+          const b = e.target.closest("[data-lang]");
+          if (!b) return;
+          e.stopPropagation();
+          openMenu(false);
+          if (b.dataset.lang !== lang) setLang(b.dataset.lang);
+        });
+        addEventListener(
+          "pointerdown",
+          (e) => {
+            if (!langMenu.contains(e.target) && e.target !== langBtn) openMenu(false);
+          },
+          true,
+        );
+        addEventListener(
+          "keydown",
+          (e) => {
+            if (!langMenu.classList.contains("open")) return;
+            if (e.key === "Escape") {
+              openMenu(false);
+              langBtn.focus();
+              e.stopImmediatePropagation();
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              // move between languages
+              const items = [...langMenu.querySelectorAll("button")],
+                i = items.indexOf(document.activeElement);
+              items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true,
+        );
+
+        Promise.all([ready, new Promise((r) => setTimeout(r, WAIT_MS))]).then(() => {
+          freeze(titleChars);
+          freeze(statementChars);
+          freeze(thanksChars);
+          window.titleGlyphs = { count: ALL.length, families: Object.keys(FAMILIES).length };
+          titleEl.classList.remove("typing");
+          // each block starts as soon as the one above has finished TYPING (its letters may still be scrambling)
+          const title = (titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE)); // only the title keeps re-randomizing
+          title.done.then(() => {
+            window.titleDone = performance.now();
+            titleEl.classList.add("ready");
+          });
+          title.typed.then(() => {
+            window.titleTyped = performance.now();
+            const statement = run(statementChars, TEXT_STEP_MS);
+            statement.typed.then(() => {
+              window.statementDone = performance.now(); // lets the credit start
+              swapStatement(); // in case the language was switched while it was still typing
+              // special thanks types next: once the section credit has typed (or straight away if no section is showing)
+              (function waitForCredit() {
+                if (!window.creditActive || window.creditTyped) {
+                  run(thanksChars, TEXT_STEP_MS).typed.then(() => {
+                    window.thanksTyped = performance.now();
+                    swapThanks();
+                  });
+                } else setTimeout(waitForCredit, 50);
+              })();
+            });
+            statement.done.then(() => {
+              window.statementLanded = performance.now();
+            });
+          });
+        });
+      })();
+    </script>
+    <script type="module">
+      import * as THREE from "three";
+      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      const $ = (id) => document.getElementById(id);
+
+      // ================= setup (feet -> meters) =================
+      // Axes: wall face in the plane z=0 facing +Z, floor on y=0 running from the wall toward the camera (+Z).
+      const FT = 0.3048;
+      const RES = [1920, 1200],
+        ASPECT = RES[0] / RES[1];
+      // Each projected image is 22.4 x 14 ft (16:10): wall image from the floor up to 14 ft, floor image from
+      // the wall out to 14 ft, same pixel pitch -> one seamless 1920x2400 canvas.
+      const IMG = { w: 14 * FT * ASPECT, d: 14 * FT };
+      // Wall and floor are trimmed to exactly the projected area.
+      const WALL = { w: IMG.w, h: IMG.d },
+        FLOOR = { w: IMG.w, d: IMG.d };
+
+      const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      r.outputColorSpace = THREE.SRGBColorSpace; // no tone mapping: the video's own pixels are shown as-is
+      const MOBILE = document.documentElement.classList.contains("mobile"); // phone: no 3D view (see the <head> script)
+      if (!MOBILE) document.body.appendChild(r.domElement);
+      const s = new THREE.Scene();
+      s.background = new THREE.Color(0x000000);
+      const cam = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
+      const ctl = new OrbitControls(cam, r.domElement);
+      ctl.enableDamping = true;
+      // Orbit limited to the 4 corners taken from the reference screenshots (mirrored left/right):
+      //   high corner: 64 deg from overhead, low corner: 96 deg (just under eye level, looking slightly up)
+      //   swing: up to 59 deg either side of straight-on
+      const DEG = Math.PI / 180;
+      // SOFT limits, "hydraulic": inside them the camera moves freely. Past them there is no stop, but every
+      // further step is damped more heavily the deeper you go, and on release the camera drifts slowly back.
+      const SOFT = { polar: [64 * DEG, 96 * DEG], az: [-59 * DEG, 59 * DEG], dist: [6 * FT, 35 * FT] };
+      // depth past the edge at which movement is down to half speed (1/5 at 2x, 1/10 at 3x, ...)
+      const DAMP = { polar: 6 * DEG, az: 6 * DEG, dist: 3 * FT };
+      // safety bounds only (far outside normal use): never behind the wall, never under the floor (see softLimits)
+      ctl.minPolarAngle = 15 * DEG;
+      ctl.maxPolarAngle = Math.PI;
+      ctl.minAzimuthAngle = -85 * DEG;
+      ctl.maxAzimuthAngle = 85 * DEG;
+      // Spherical limits: the camera orbits one fixed center point and zoom only changes the radius,
+      // so scrolling moves straight in/out along the view line. Right-drag panning moves the center, within a range
+      // that grows as you zoom in (none at all when fully zoomed out).
+      // With these angles and radii the camera can never reach below the floor or behind the wall.
+      // orbit center shifted right (toward +X, as seen facing the wall) by 25% of the wall width,
+      // so the wall + floor sit left of center on screen
+      const CENTER_SHIFT = 0; // orbit around the middle of the wall; left/right placement on screen is done by frameView()
+      const ORBIT_CENTER = new THREE.Vector3(CENTER_SHIFT, 1.8, 1.6);
+      const HOME_POS = new THREE.Vector3(-5.44 + CENTER_SHIFT, 3.53, 10.24); // viewed from the left side (mirror of the old Home)
+      // pulled 3 ft closer along the same line of sight (34 ft -> 31 ft from the orbit center)
+      {
+        const d = HOME_POS.distanceTo(ORBIT_CENTER);
+        HOME_POS.sub(ORBIT_CENTER)
+          .setLength(d - 3 * FT)
+          .add(ORBIT_CENTER);
+      }
+      SOFT.dist[1] = HOME_POS.distanceTo(ORBIT_CENTER); // zoom-out limit = the Home view's distance
+      ctl.enablePan = true;
+      // left drag = orbit, wheel / middle drag = zoom, right drag = pan (range limited by zoom, see panLimit)
+      ctl.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      ctl.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
+      // zoom: soft range 6-35 ft from the orbit center (damped beyond); safety range 2-50 ft
+      ctl.minDistance = 2 * FT;
+      ctl.maxDistance = 50 * FT;
+
+      // ---- hydraulic limits ----
+      let userDragging = false,
+        lastWheel = -1e9;
+      ctl.addEventListener("start", () => {
+        userDragging = true;
+      });
+      ctl.addEventListener("end", () => {
+        userDragging = false;
+      });
+      r.domElement.addEventListener(
+        "wheel",
+        () => {
+          lastWheel = performance.now();
+        },
+        { passive: true },
+      );
+      const _off = new THREE.Vector3(),
+        _sph = new THREE.Spherical(),
+        _clock = new THREE.Clock();
+      let prev = null; // [phi, theta, radius] after last frame's adjustment
+      const FLOOR_CLEAR = 0.15; // safety: the camera never gets closer than this to the floor
+      const RETURN_RATE = 1.6; // 1/s: how quickly it drifts back inside after you let go (soft, ~2 s to settle)
+      // damp any outward movement past [lo,hi]: the deeper past the edge, the heavier
+      function damp(cur, old, [lo, hi], scale) {
+        const d = cur - old;
+        if (d > 0 && old > hi) {
+          const e = (old - hi) / scale;
+          return old + d / (1 + e * e);
+        }
+        if (d < 0 && old < lo) {
+          const e = (lo - old) / scale;
+          return old + d / (1 + e * e);
+        }
+        return cur;
+      }
+      function drift(v, [lo, hi], k) {
+        return v < lo ? v + (lo - v) * k : v > hi ? v - (v - hi) * k : v;
+      }
+      function softLimits() {
+        const dt = Math.min(_clock.getDelta(), 0.1);
+        _off.subVectors(cam.position, ctl.target);
+        _sph.setFromVector3(_off);
+        const raw = [_sph.phi, _sph.theta, _sph.radius];
+        if (prev) {
+          _sph.phi = damp(_sph.phi, prev[0], SOFT.polar, DAMP.polar);
+          _sph.theta = damp(_sph.theta, prev[1], SOFT.az, DAMP.az);
+          _sph.radius = damp(_sph.radius, prev[2], SOFT.dist, DAMP.dist);
+        }
+        // hands off (not dragging, no recent scroll): drift slowly back inside the soft range
+        const active = userDragging || performance.now() - lastWheel < 350;
+        if (!active) {
+          const k = 1 - Math.exp(-dt * RETURN_RATE);
+          _sph.phi = drift(_sph.phi, SOFT.polar, k);
+          _sph.theta = drift(_sph.theta, SOFT.az, k);
+          _sph.radius = drift(_sph.radius, SOFT.dist, k);
+        }
+        // safety: never below the floor
+        const maxPhi = Math.acos(THREE.MathUtils.clamp((FLOOR_CLEAR - ctl.target.y) / _sph.radius, -1, 1));
+        if (_sph.phi > maxPhi) _sph.phi = maxPhi;
+        if (_sph.phi !== raw[0] || _sph.theta !== raw[1] || _sph.radius !== raw[2]) {
+          _off.setFromSpherical(_sph);
+          cam.position.copy(ctl.target).add(_off);
+          cam.lookAt(ctl.target);
+        }
+        prev = [_sph.phi, _sph.theta, _sph.radius];
+      }
+      // ---- pan range grows with zoom ----
+      // How far the view center may be panned away from the orbit center = the projection width x how zoomed IN
+      // the camera is: 0 at the zoom-out limit (Home distance, no panning), the full projection width at the
+      // zoom-in limit (6 ft) -> the center can then travel from one edge of the projection to the other.
+      // Zooming back out pulls the center smoothly back in. It also never leaves the projected wall/floor area.
+      const PAN_SCALE = 0.75; // the pan range is scaled down to 75% of (projection width x zoom-in)
+      const _pan = new THREE.Vector3(),
+        _panFix = new THREE.Vector3();
+      const PAN_BOX = new THREE.Box3(new THREE.Vector3(-IMG.w / 2, 0, 0), new THREE.Vector3(IMG.w / 2, IMG.d, IMG.d));
+      function zoomedIn() {
+        // 0 = zoomed all the way out, 1 = all the way in
+        const d = cam.position.distanceTo(ctl.target);
+        return THREE.MathUtils.clamp((SOFT.dist[1] - d) / (SOFT.dist[1] - SOFT.dist[0]), 0, 1);
+      }
+      function panLimit() {
+        const range = (IMG.w * zoomedIn() * PAN_SCALE) / 2; // total span = projection width x zoom-in x 0.75 (half of it each side of center)
+        _pan.subVectors(ctl.target, ORBIT_CENTER);
+        if (_pan.length() > range) _pan.setLength(range);
+        _panFix.copy(ORBIT_CENTER).add(_pan);
+        PAN_BOX.clampPoint(_panFix, _panFix);
+        _panFix.sub(ctl.target);
+        if (_panFix.lengthSq() > 1e-12) {
+          ctl.target.add(_panFix);
+          cam.position.add(_panFix);
+        } // slide camera with it: no rotation
+        window.panState = {
+          zoomIn: +zoomedIn().toFixed(3),
+          range: +range.toFixed(3),
+          offset: +ctl.target.distanceTo(ORBIT_CENTER).toFixed(3),
+        };
+      }
+      const VIEWS = { home: [HOME_POS.toArray(), ORBIT_CENTER.toArray()] }; // Home = the farthest zoom-out
+      const setView = (k) => {
+        cam.position.set(...VIEWS[k][0]);
+        ctl.target.set(...VIEWS[k][1]);
+        ctl.update();
+      };
+      setView("home");
+      window.setView = setView;
+      // ================= content: one 1920x2400 video (top half -> wall, bottom half -> floor) =================
+
+      // ================= surfaces: constant (unlit) material showing the video's own pixels =================
+      // top half of the 1920x2400 frame on the wall, bottom half on the floor; no lights, tone mapping or fog touch it
+      const constantMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+      function halfPlane(w, h, v0) {
+        // plane whose UVs cover rows v0..v0+0.5 of the frame
+        const g = new THREE.PlaneGeometry(w, h),
+          uv = g.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + 0.5 * uv.getY(i));
+        return g;
+      }
+      const pureWall = new THREE.Mesh(halfPlane(IMG.w, IMG.d, 0.5), constantMat);
+      pureWall.position.set(0, IMG.d / 2, 0);
+      const pureFloor = new THREE.Mesh(halfPlane(IMG.w, IMG.d, 0), constantMat);
+      pureFloor.rotation.x = -Math.PI / 2;
+      pureFloor.position.set(0, 0, IMG.d / 2);
+      s.add(pureWall, pureFloor);
+
+      let vid = null,
+        userMuted = MOBILE; // phones start muted (and stay muted until the mute button is tapped)
+
+      // ================= video =================
+      const ICON = {
+        play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+        pause: '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
+        vol: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg>',
+        volLow:
+          '<svg viewBox="0 0 24 24"><path d="M5 9v6h4l5 5V4L9 9H5zm13.5 3A4.5 4.5 0 0 0 16 7.97v8.05A4.47 4.47 0 0 0 18.5 12z"/></svg>',
+        muted:
+          '<svg viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12a9 9 0 0 0-7-8.77v2.06A7 7 0 0 1 19 12zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a9 9 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>',
+      };
+      const fmt = (t) => {
+        if (!isFinite(t)) return "0:00";
+        t = Math.floor(t);
+        const h = Math.floor(t / 3600),
+          m = Math.floor((t % 3600) / 60),
+          s2 = String(t % 60).padStart(2, "0");
+        return h ? `${h}:${String(m).padStart(2, "0")}:${s2}` : `${m}:${s2}`;
+      };
+      function refreshIcons() {
+        // while spinning down/up, show where it's heading (play icon as soon as you pause)
+        const playing = vinyl.dir ? vinyl.dir > 0 : vid && !vid.paused;
+        $("play").innerHTML = playing ? ICON.pause : ICON.play;
+        $("mute").innerHTML =
+          !vid || vid.muted || vid.volume === 0 ? ICON.muted : vid.volume < 0.5 ? ICON.volLow : ICON.vol;
+      }
+      function armUnmute() {
+        $("unmuteHint").style.display = "block";
+        const go = (e) => {
+          if (e && e.target && e.target.closest && e.target.closest("#mute")) return; // mute button handles itself
+          removeEventListener("pointerdown", go, true);
+          removeEventListener("keydown", go, true);
+          $("unmuteHint").style.display = "none";
+          if (vid && !userMuted) {
+            vid.muted = false;
+            if (vid.paused) vid.play();
+          }
+          refreshIcons();
+        };
+        addEventListener("pointerdown", go, true);
+        addEventListener("keydown", go, true);
+      }
+      // The video arrives as an encrypted HLS stream: the playlist links the AES-128 key (a signed link that expires
+      // after a few minutes) and the encrypted .tkv chunks. hls.js fetches + decrypts them (Chrome, Firefox, Edge, Safari
+      // on Mac); browsers without Media Source (older iPhones) play the same stream natively.
+      let hls = null;
+      function attachStream(v, url) {
+        if (window.Hls && Hls.isSupported()) {
+          hls = new Hls({ enableWorker: true, maxBufferLength: 30 });
+          hls.loadSource(url);
+          hls.attachMedia(v);
+          hls.on(Hls.Events.ERROR, (e, d) => {
+            if (!d.fatal) return;
+            if (d.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              hls.recoverMediaError();
+              return;
+            }
+            // network trouble (or an expired key link): reload the playlist (fresh key link) and carry on from here
+            const at = v.currentTime;
+            hls.stopLoad();
+            hls.loadSource(url);
+            hls.startLoad(at);
+          });
+        } else if (v.canPlayType("application/vnd.apple.mpegurl")) v.src = url;
+        else window.videoReady = { error: "no HLS support" };
+      }
+      function playVideo(url) {
+        vid = document.createElement("video");
+        vid.loop = true;
+        vid.playsInline = true;
+        vid.preload = "auto";
+        vid.disablePictureInPicture = true;
+        vid.setAttribute("controlslist", "nodownload noplaybackrate");
+        vid.addEventListener("contextmenu", (e) => e.preventDefault()); // no "Save video as..." on the phone layout's video
+        attachStream(vid, url);
+        if (MOBILE) {
+          vid.id = "vid2d";
+          vid.setAttribute("playsinline", "");
+          document.body.insertBefore(vid, $("title"));
+        } // phone: the video itself, flat, above the text
+        vid.volume = +$("vol").value;
+        for (const ev of ["play", "pause", "volumechange"])
+          vid.addEventListener(ev, () => {
+            refreshIcons();
+            showBar();
+          });
+        vid.addEventListener("loadedmetadata", () => {
+          window.videoReady = { w: vid.videoWidth, h: vid.videoHeight, duration: vid.duration };
+        });
+        vid.addEventListener("error", () => {
+          window.videoReady = { error: true };
+        });
+        // try with sound; browsers may block that until the first click/keypress -> start muted, unmute then
+        if (userMuted) vid.muted = true;
+        vid.play().catch(() => {
+          vid.muted = true;
+          vid.play().catch(() => {});
+          if (!userMuted) armUnmute();
+        });
+        const t = new THREE.VideoTexture(vid);
+        t.colorSpace = THREE.SRGBColorSpace;
+        constantMat.map = t;
+        constantMat.needsUpdate = true;
+        refreshIcons();
+      }
+
+      // ---- controls ----
+      // ---- record-player play/pause: the video (and its pitch) winds down to a stop, and winds back up ----
+      // playbackRate is ramped with pitch preservation OFF, so the sound drops / rises in pitch like a vinyl record.
+      const VINYL = { stopMs: 2200, startMs: 1500, minRate: 0.0625 }; // 0.0625 = the slowest rate browsers allow
+      const vinyl = { dir: 0, raf: 0 }; // dir: -1 winding down, +1 winding up, 0 idle
+      function setPitchFree(v) {
+        v.preservesPitch = false;
+        v.mozPreservesPitch = false;
+        v.webkitPreservesPitch = false;
+      }
+      function rampRate(from, to, ms, ease, done) {
+        cancelAnimationFrame(vinyl.raf);
+        const t0 = performance.now();
+        (function f(now) {
+          const k = Math.min(1, (now - t0) / ms);
+          try {
+            vid.playbackRate = from + (to - from) * ease(k);
+          } catch (e) {}
+          if (k < 1) vinyl.raf = requestAnimationFrame(f);
+          else done && done();
+        })(t0);
+      }
+      function vinylStop() {
+        if (!vid) return;
+        setPitchFree(vid);
+        vinyl.dir = -1;
+        refreshIcons();
+        // a turntable losing power: slows quickly at first, then drags to a halt
+        rampRate(
+          vid.playbackRate,
+          VINYL.minRate,
+          VINYL.stopMs * vid.playbackRate,
+          (k) => 1 - Math.pow(1 - k, 1.6),
+          () => {
+            vid.pause();
+            vinyl.dir = 0;
+            refreshIcons();
+          },
+        );
+      }
+      function vinylStart() {
+        if (!vid) return;
+        setPitchFree(vid);
+        const from = vid.paused ? VINYL.minRate : vid.playbackRate;
+        try {
+          vid.playbackRate = from;
+        } catch (e) {}
+        vinyl.dir = 1;
+        refreshIcons();
+        vid.play().catch(() => {});
+        // motor catching the platter: picks up speed and settles at normal
+        rampRate(
+          from,
+          1,
+          VINYL.startMs * (1 - from),
+          (k) => k * k * (3 - 2 * k),
+          () => {
+            vinyl.dir = 0;
+            try {
+              vid.playbackRate = 1;
+            } catch (e) {}
+            refreshIcons();
+          },
+        );
+      }
+      const togglePlay = () => {
+        if (!vid) return;
+        const playing = vinyl.dir ? vinyl.dir > 0 : !vid.paused;
+        playing ? vinylStop() : vinylStart();
+      };
+      const toggleMute = () => {
+        if (!vid) return;
+        $("unmuteHint").style.display = "none";
+        if (vid.muted || vid.volume === 0) {
+          userMuted = false;
+          vid.muted = false;
+          if (vid.volume === 0) {
+            vid.volume = 0.5;
+            $("vol").value = 0.5;
+          }
+        } else {
+          userMuted = true;
+          vid.muted = true;
+        }
+      };
+      $("play").onclick = togglePlay;
+      $("mute").onclick = (e) => {
+        e.stopPropagation();
+        toggleMute();
+      };
+      $("vol").oninput = () => {
+        if (!vid) return;
+        vid.volume = +$("vol").value;
+        if (vid.volume > 0 && vid.muted) {
+          userMuted = false;
+          vid.muted = false;
+        }
+      };
+
+      // timeline: click / drag to seek, hover shows the time
+      const tl = $("tl"),
+        q = (c) => tl.querySelector(c);
+      const frac = (e) => {
+        const b = tl.getBoundingClientRect();
+        return Math.min(1, Math.max(0, (e.clientX - b.left) / b.width));
+      };
+      let dragging = false;
+      tl.addEventListener("pointerdown", (e) => {
+        if (!vid || !isFinite(vid.duration)) return;
+        dragging = true;
+        tl.classList.add("drag");
+        tl.setPointerCapture(e.pointerId);
+        vid.currentTime = frac(e) * vid.duration;
+      });
+      tl.addEventListener("pointermove", (e) => {
+        const f = frac(e),
+          tip = q(".tip");
+        tip.style.left = f * 100 + "%";
+        tip.textContent = fmt(f * ((vid && vid.duration) || 0));
+        if (dragging && vid) vid.currentTime = f * vid.duration;
+      });
+      const endDrag = () => {
+        dragging = false;
+        tl.classList.remove("drag");
+      };
+      tl.addEventListener("pointerup", endDrag);
+      tl.addEventListener("pointercancel", endDrag);
+      // ---- section credits: typed out as the playhead enters each section ----
+      const SECTIONS = [
+        // credit wording as written by the artist (en), with Spanish / French / German / Russian / Arabic / Chinese / Japanese
+        // translations; names and bold links stay as written
+        {
+          from: 0,
+          to: 210,
+          body: {
+            en: [
+              "This audio was made using recordings of a Danza Azteca Itzcoatl Tezcatlipoca rehearsal and ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            es: [
+              "Este audio se hizo con grabaciones de un ensayo de Danza Azteca Itzcoatl Tezcatlipoca y del ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            fr: [
+              "Cet audio a été réalisé à partir d’enregistrements d’une répétition de Danza Azteca Itzcoatl Tezcatlipoca et du ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            ru: [
+              "Это аудио создано на основе записей репетиции Danza Azteca Itzcoatl Tezcatlipoca и ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            de: [
+              "Dieses Audio entstand aus Aufnahmen einer Probe von Danza Azteca Itzcoatl Tezcatlipoca und dem ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            ar: [
+              "صُنع هذا الصوت من تسجيلات لبروفة Danza Azteca Itzcoatl Tezcatlipoca و",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            zh: [
+              "本段音频采用了 Danza Azteca Itzcoatl Tezcatlipoca 排练的录音以及 ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+            ],
+            ja: [
+              "この音声は、Danza Azteca Itzcoatl Tezcatlipoca のリハーサルと ",
+              { text: "NZ Māori Parliament Haka", href: "https://youtu.be/25AUCNZKEnY?si=Pc-SUXdezvR1hDNQ" },
+              " の録音を使用して制作されました。",
+            ],
+          },
+        },
+        {
+          from: 216,
+          to: 360,
+          body: {
+            en: ["Audio Credit: Christopher Stevens"],
+            es: ["Créditos de audio: Christopher Stevens"],
+            fr: ["Crédit audio\u00a0: Christopher Stevens"],
+            ru: ["Автор аудио: Christopher Stevens"],
+            de: ["Audio: Christopher Stevens"],
+            ar: ["حقوق الصوت: Christopher Stevens"],
+            zh: ["音频制作：Christopher Stevens"],
+            ja: ["音声クレジット：Christopher Stevens"],
+          },
+        },
+        {
+          from: 390,
+          to: 477,
+          body: {
+            en: [
+              "Sample: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - the last recording of this species' mating cry.",
+            ],
+            es: [
+              "Muestra: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - la última grabación del canto de apareamiento de esta especie.",
+            ],
+            fr: [
+              "Échantillon\u00a0: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - le dernier enregistrement du chant nuptial de cette espèce.",
+            ],
+            ru: [
+              "Сэмпл: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - последняя запись брачного зова этого вида.",
+            ],
+            de: [
+              "Sample: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - die letzte Aufnahme des Paarungsrufs dieser Art.",
+            ],
+            ar: [
+              "عيّنة: ",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - آخر تسجيل لنداء التزاوج لهذا النوع.",
+            ],
+            zh: [
+              "采样：",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - 该物种求偶鸣叫的最后一段录音。",
+            ],
+            ja: [
+              "サンプル：",
+              { text: "Kauaʻi ʻōʻō", href: "https://youtu.be/3pqz_ZCjWkc?si=RXG-PMfqi0cSV5zP" },
+              " - この種の求愛の鳴き声を記録した最後の録音。",
+            ],
+          },
+        },
+      ];
+      const credit = document.querySelector("#title .credit");
+      // credit text is typed + scrambled by the shared engine (window.TypeScramble), one character per 1/60 s,
+      // only after the statement above it has finished (top-to-bottom order)
+      // When the playhead leaves a section, the credit dissolves (each character scrambles away to a blank space after
+      // its own sqrt(random 0..2) s delay); the next section's credit types in once that has finished.
+      let creditIdx = -2,
+        creditChars = [],
+        creditRun = null,
+        creditStarted = false,
+        creditBuilt = -1,
+        dissolving = false;
+      function buildCredit(sec) {
+        const body = credit.querySelector(".body");
+        credit.querySelector(".head").textContent = "";
+        body.textContent = "";
+        for (const part of sec.body[window.LANG] || sec.body.en) {
+          if (typeof part === "string") body.appendChild(document.createTextNode(part));
+          else {
+            const a = document.createElement("a");
+            a.href = part.href;
+            a.target = "_blank";
+            a.rel = "noopener";
+            a.textContent = part.text;
+            body.appendChild(a);
+          }
+        }
+        window.markLang(body, window.LANG); // its language's font + direction (Arabic right to left)
+        creditChars = window.TypeScramble.split(body);
+      }
+      function updateCredit() {
+        if (!vid || !window.TypeScramble) return;
+        const t = vid.currentTime,
+          idx = SECTIONS.findIndex((s) => t >= s.from && t < s.to);
+        if (idx !== creditIdx) {
+          // left the section (into another one or a gap)
+          creditIdx = idx;
+          if (creditRun) {
+            creditRun.cancel();
+            creditRun = null;
+          }
+          creditStarted = false;
+          if (creditBuilt >= 0 && creditChars.length && !dissolving) {
+            // dissolve what's showing, then allow the next one
+            dissolving = true;
+            window.TypeScramble.dissolve(creditChars).then(() => {
+              dissolving = false;
+              creditBuilt = -1;
+              creditChars = [];
+            });
+          }
+        }
+        window.creditActive = idx >= 0; // is a section credit showing (the special thanks waits for it to type)
+        if (dissolving || idx < 0) return;
+        if (creditBuilt !== idx) {
+          buildCredit(SECTIONS[idx]);
+          creditBuilt = idx;
+          creditStarted = false;
+        }
+        if (creditStarted || !window.statementDone) return;
+        creditStarted = true;
+        window.TypeScramble.freeze(creditChars);
+        creditRun = window.TypeScramble.run(creditChars, window.TypeScramble.TEXT_STEP_MS); // every 1/60 s
+        creditRun.typed.then(() => {
+          window.creditTyped = true;
+        }); // the special thanks below waits for this
+      }
+      window.addEventListener("langchange", () => {
+        if (creditRun) {
+          creditRun.cancel();
+          creditRun = null;
+        }
+        creditStarted = false;
+        if (creditBuilt >= 0 && creditChars.length && !dissolving) {
+          dissolving = true;
+          window.TypeScramble.dissolve(creditChars).then(() => {
+            dissolving = false;
+            creditBuilt = -1;
+            creditChars = [];
+          });
+        } else creditBuilt = -1;
+      });
+      window.creditState = () => ({
+        section: creditIdx + 1,
+        typed: creditChars.filter((c) => c.el.classList.contains("on")).length,
+        landed: creditChars.filter((c) => c.phase === 3).length,
+        of: creditChars.length,
+      });
+
+      function drawTimeline() {
+        if (!vid || !isFinite(vid.duration)) return;
+        const p = vid.currentTime / vid.duration;
+        q(".prog").style.width = p * 100 + "%";
+        q(".knob").style.left = p * 100 + "%";
+        let buf = 0;
+        for (let i = 0; i < vid.buffered.length; i++)
+          if (vid.buffered.start(i) <= vid.currentTime) buf = Math.max(buf, vid.buffered.end(i));
+        q(".buf").style.width = (buf / vid.duration) * 100 + "%";
+        $("time").textContent = `${fmt(vid.currentTime)} / ${fmt(vid.duration)}`;
+      }
+
+      // keyboard
+      addEventListener("keydown", (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key.toLowerCase();
+        if (k === " " || k === "k") {
+          e.preventDefault();
+          togglePlay();
+        } else if (k === "m") toggleMute();
+        else if (k === "h") setView("home");
+        else if (k === "arrowleft" && vid) {
+          vid.currentTime = Math.max(0, vid.currentTime - 5);
+        } else if (k === "arrowright" && vid) {
+          vid.currentTime = Math.min(vid.duration || 0, vid.currentTime + 5);
+        } else return;
+        showBar();
+      });
+
+      // auto-hide the bar while playing, like YouTube
+      let idleT = 0;
+      function showBar() {
+        $("bar").classList.remove("idle");
+        clearTimeout(idleT);
+        idleT = setTimeout(() => {
+          if (!dragging && !window.langMenuOpen) $("bar").classList.add("idle");
+        }, 1000);
+      } // fade out after 1 s without mouse movement
+      addEventListener("pointermove", showBar);
+      addEventListener("pointerdown", showBar, true);
+      // mouse nearness to the controls: 0 with the mouse at the top of the window -> 1 once it reaches the bar's top edge.
+      // Touch screens have no hovering mouse, so they keep the controls at full strength.
+      function setNear(e) {
+        if (e.pointerType !== "mouse") return;
+        const barTop = $("bar").getBoundingClientRect().top;
+        const near = THREE.MathUtils.clamp(e.clientY / Math.max(1, barTop), 0, 1);
+        $("bar").style.setProperty("--near", near.toFixed(3));
+      }
+      addEventListener("pointermove", setNear);
+      addEventListener("pointerdown", setNear, true);
+
+      playVideo("/hls/stream.m3u8");
+      showBar();
+      window.dbg = {
+        IMG,
+        cam,
+        ctl,
+        get vid() {
+          return vid;
+        },
+      };
+
+      // Responsive framing: a horizontal lens shift that slides the projection left as the window gets wider
+      // (making room for the title on the right) and centers it in narrow / portrait windows.
+      // The camera angle and orbit don't change, only where the image sits in the frame.
+      // aspect where the left shift starts / maxes out, max shift (fraction of width), aspect below which the title moves to the top,
+      // and how far the projection drops (fraction of height) to make room for it there
+      const FRAME = { narrow: 1.1, wide: 2.1, maxShift: 0.2, titleTopBelow: 1.45, dropWhenNarrow: 0.07 };
+      const BASE_FOV = 45,
+        BASE_ASPECT = 1.5;
+      // Text block: always overlays the 3D view, no jumps. Its center slides with the window WIDTH:
+      //   <= 1080 px wide: centered on screen;  >= 1920 px: centered in the right-most fifth (90% across);  linear in between.
+      // The text box width comes from the slider (text rewraps to it); it only narrows if the window is too small.
+      //   but it never goes further right than 80% across (reached at ~1710 px wide), and holds there on wider windows.
+      const TEXT = {
+        w0: 1080,
+        w1: 1920,
+        w2: 2560,
+        x0: 0.5,
+        x1: 0.9,
+        x2: 0.9,
+        maxFrac: 0.8,
+        maxCol: 460,
+        colFrac: 0.3,
+        minCol: 300,
+        screen: 24,
+      }; // screen = gap kept between the panel and the window edge
+      // text box width (the text column inside the fixed 32px padding) follows the window width on a straight line:
+      //   480 px at a 1720 px window -> 760 px at 3440 px (and stays 760 beyond); never narrower than 600 px
+      //   (2 x the old 300 px minimum), except when the window itself is too narrow. The text rewraps to fit.
+      const PAD_X = 32;
+      const BOX = { w1: 1720, b1: 480, w2: 3440, b2: 760, min: 600 };
+      const boxWidthFor = (W) =>
+        THREE.MathUtils.clamp(BOX.b1 + ((BOX.b2 - BOX.b1) / (BOX.w2 - BOX.w1)) * (W - BOX.w1), BOX.min, BOX.b2);
+      try {
+        localStorage.removeItem("textBoxWidth");
+      } catch (e) {} // the old slider's saved value is no longer used
+      const titleLayout = { cx: 0, colW: 0 };
+      function placeText() {
+        const W = innerWidth,
+          clamp = THREE.MathUtils.clamp;
+        const frac =
+          W <= TEXT.w1
+            ? TEXT.x0 + (TEXT.x1 - TEXT.x0) * clamp((W - TEXT.w0) / (TEXT.w1 - TEXT.w0), 0, 1)
+            : TEXT.x1 + (TEXT.x2 - TEXT.x1) * clamp((W - TEXT.w1) / (TEXT.w2 - TEXT.w1), 0, 1);
+        // the text box is a fixed size at every window width (only shrinks if the window is narrower than the box)
+        const edge = TEXT.screen + PAD_X; // the panel's 32px padding + a gap to the window edge
+        const colW = Math.max(0, Math.min(boxWidthFor(W), W - 2 * edge)); // sloped width, unless the window is too narrow for it
+        // keep the whole box on screen: nudge the center inward if it would run off an edge
+        const cx = THREE.MathUtils.clamp(W * Math.min(frac, TEXT.maxFrac), colW / 2 + edge, W - colW / 2 - edge);
+        const el = document.getElementById("title");
+        el.style.setProperty("--cx", cx + "px");
+        el.style.setProperty("--colW", colW + "px");
+        el.style.setProperty("--feather", 2 * PAD_X + colW / 5 + "px"); // background fade: 2 x margin + text box width / 5
+        titleLayout.cx = Math.round(cx);
+        titleLayout.colW = Math.round(colW);
+        placeTitleY();
+      }
+      // vertical place: centered in the window while the panel fits (with the margins), otherwise TITLE_TOP px below the
+      // top of the page so the title is always fully visible, and the page scrolls down to the rest
+      const TITLE_TOP = 40;
+      function placeTitleY() {
+        if (MOBILE) return;
+        const el = document.getElementById("title");
+        const h = el.offsetHeight; // includes the clear space at the bottom (border) for the controls
+        const panel = h - parseFloat(getComputedStyle(el).borderBottomWidth); // the visible panel only: center that, as before
+        const top = Math.max(TITLE_TOP, (innerHeight - panel) / 2);
+        el.style.setProperty("--ty", top + "px");
+        titleLayout.top = Math.round(top);
+        titleLayout.h = h;
+      }
+      function frameView() {
+        if (MOBILE) return; // phone: no 3D framing; the text and controls are laid out by CSS
+        const a = innerWidth / innerHeight;
+        cam.aspect = a; // keep the camera's shape in step with the window before measuring anything
+        // the vertical field of view is fixed: the scene's size follows the window HEIGHT only;
+        // changing the width just shows more or less at the sides (no zooming)
+        cam.fov = BASE_FOV;
+        const t = THREE.MathUtils.smoothstep(a, FRAME.narrow, FRAME.wide);
+        placeText();
+        const down = 0;
+        // left shift in px; past 1920 px wide it is frozen at its 1920 value, so the projection slides right
+        // 0.5 px for every px of extra width (it follows the window's center)
+        const SLIDE_FROM = 1920;
+        const shiftPx =
+          innerWidth <= SLIDE_FROM
+            ? FRAME.maxShift * t * innerWidth
+            : FRAME.maxShift *
+              THREE.MathUtils.smoothstep(SLIDE_FROM / innerHeight, FRAME.narrow, FRAME.wide) *
+              SLIDE_FROM;
+        cam.setViewOffset(innerWidth, innerHeight, shiftPx, -down, innerWidth, innerHeight); // +x = content moves left, -y = content moves down
+        placeBar(innerWidth / 2 - shiftPx);
+        window.frameInfo = { cx: titleLayout.cx, colW: titleLayout.colW };
+      }
+      // player controls: centered on the 3D render's center (cx, where the lens shift puts it), as wide as fits
+      // between the left edge margin and the language button in the bottom-right corner
+      const BAR = { edge: 16, langRoom: 90 }; // langRoom = 16px edge + language button + gap
+      function placeBar(cx) {
+        const W = innerWidth,
+          half = Math.max(0, Math.min(cx - BAR.edge, W - BAR.langRoom - cx));
+        const bar = $("bar");
+        bar.style.left = cx - half + "px";
+        bar.style.right = W - cx - half + "px";
+        window.barInfo = { renderCx: Math.round(cx), left: Math.round(cx - half), right: Math.round(cx + half) };
+      }
+      window.frameView = frameView;
+      frameView();
+      // the title block's height changes once fonts load / the statement appears: re-frame then
+      document.fonts.ready.then(frameView);
+      // ...and whenever the text inside changes height (credits per section, language switch): re-place it vertically
+      if (!MOBILE) new ResizeObserver(placeTitleY).observe(document.getElementById("title"));
+
+      (function loop() {
+        requestAnimationFrame(loop);
+        if (MOBILE) {
+          drawTimeline();
+          updateCredit(performance.now());
+          return;
+        } // phone: nothing 3D to update or draw
+        if (
+          r.domElement.width !== Math.floor(innerWidth * devicePixelRatio) ||
+          r.domElement.height !== Math.floor(innerHeight * devicePixelRatio)
+        ) {
+          r.setPixelRatio(devicePixelRatio);
+          r.setSize(innerWidth, innerHeight);
+          cam.aspect = innerWidth / innerHeight;
+          frameView();
+        }
+        ctl.update();
+        panLimit();
+        softLimits();
+        drawTimeline();
+        updateCredit(performance.now());
+        r.render(s, cam);
+      })();
+    </script>
+  </body>
+</html>

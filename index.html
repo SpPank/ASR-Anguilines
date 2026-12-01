@@ -1585,7 +1585,9 @@
       let fluidR = null,
         fluidW = 1280,
         fluidH = 1600;
-      function setupFluid(renderer, w, h) {
+      // phones: half the particles, a grid twice as coarse (8 px cells: 240 x 300), particles twice the size
+      const FLUID_PHONE = { cell: 8, particles: 0.5, pointSize: 10 };
+      function setupFluid(renderer, w, h, opts = {}) {
         fluidR = renderer;
         fluidW = w;
         fluidH = h;
@@ -1595,7 +1597,7 @@
         fluidUniforms.uFluid.value = fluidRT.texture;
         import("./fluid-shader.js")
           .then(({ createFluid }) => {
-            fluid = createFluid(renderer.getContext());
+            fluid = createFluid(renderer.getContext(), opts);
             renderer.resetState();
           })
           .catch((e) => console.error("fluid shader:", e));
@@ -1921,9 +1923,10 @@
           fx = createRectFX(fxR, 640, 800);
           // section 4 on phones, like the 3D view but flat: the wire lines (+ their motion, for the fluid) into a texture,
           // the fluid sim in this canvas's WebGL context, and one pass that layers video -> fluid -> lines onto the canvas
-          wire = createWireFX(fxR, 640, 800, 4, [480, 600]);
+          // (the lines' motion map matches the phone fluid's coarser grid)
+          wire = createWireFX(fxR, 640, 800, 4, [1920 / FLUID_PHONE.cell, 2400 / FLUID_PHONE.cell]);
           wireUniforms.uWire.value = wire.texture;
-          setupFluid(fxR, 640, 800);
+          setupFluid(fxR, 640, 800, FLUID_PHONE);
           setupComposite2d();
           // touch / mouse drawing into the fluid, as on desktop (while the fluid shows, the overlay takes the pointer)
           const toFrame = (e) => {

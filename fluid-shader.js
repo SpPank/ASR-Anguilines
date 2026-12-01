@@ -4,26 +4,33 @@
 // (its R/G, a "flow memory" fed back by the flow and pushed away from crowded walls) stirs the fluid, and particles are
 // emitted at rest where the noise's blue channel is dense, each replacing the oldest once the pool is full.
 //
-//   const fluid = createFluid(gl);         // gl: a WebGL2 context with EXT_color_buffer_float
+//   const fluid = createFluid(gl, opts);   // gl: a WebGL2 context with EXT_color_buffer_float; opts below
 //   fluid.step(pointer, lines);            // one simulation step (the sketch ran 60 a second); see step()
 //   fluid.video(texture, dt);              // a new video frame: measure its motion (optical flow); see video()
 //   fluid.render(framebuffer, w, h);       // draw the frame into a framebuffer (null = the canvas), w x h
 //   fluid.reset();                         // empty it
 // It sets all the GL state it needs; a host renderer (e.g. three.js) should reset its own state cache afterwards.
 
-export function createFluid(gl) {
+// opts (all optional; the defaults are the desktop settings):
+//   cell: fluid grid cell size in frame px (default 4 = a 480 x 600 grid; 8 = 240 x 300, a coarser, cheaper sim)
+//   particles: fraction of the 131,072-particle pool (default 1; 0.5 = 65,536). The emission rates scale with it,
+//              so particles live as long as with the full pool.
+//   pointSize: particle size in frame px (default 5)
+//   fluid.grid gives the grid size [w, h] (the wire lines' motion map must match it).
+export function createFluid(gl, opts = {}) {
   // ---------------- settings ----------------
   const VW = 1920, VH = 2400;                       // frame size
-  const CELL = 4, FW = VW / CELL, FH = VH / CELL;   // fluid grid: 480 x 600 cells of 4 px
-  const PX = 512, PY = 256, MAX_P = PX * PY;        // particle pool: 2^17 = 131,072
+  const CELL = opts.cell ?? 4, FW = VW / CELL, FH = VH / CELL;   // fluid grid: 480 x 600 cells of 4 px by default
+  const PSCALE = opts.particles ?? 1;
+  const PX = 512, PY = Math.round(256 * PSCALE), MAX_P = PX * PY;   // particle pool: 2^17 = 131,072 by default
   const S = {
     timestep: 0.45, gridscale: CELL / 3, vorticity: 0.15,
     densCap: 3, wallCurl: 20, wallReach: Math.round(64 / CELL), particlePush: 0.15,
     wallPushExp: 4, wallPush: 6, wallPushRate: 0.008,
-    dissipation: Math.pow(0.999, 0.05), inertia: 0.5, pointSize: 5,
-    emitPerStep: 150,
+    dissipation: Math.pow(0.999, 0.05), inertia: 0.5, pointSize: opts.pointSize ?? 5,
+    emitPerStep: 150 * PSCALE,
     // cursor: particles per step = 450 x (pointer speed / 20 px), up to 3000, in radius 96 px; push = movement x 4
-    mouseCount: 450, mouseRefSpeed: 20, mouseMaxCount: 3000, mouseRadius: VW / 20, mousePush: 4, pushRadius: 60,
+    mouseCount: 450 * PSCALE, mouseRefSpeed: 20, mouseMaxCount: 3000 * PSCALE, mouseRadius: VW / 20, mousePush: 4, pushRadius: 60,
     noiseScale: 16 / 1.2, noiseSpeed: 0.1125, noiseAmp: 13, blur: 0.25, noiseExponent: 1,
     gainRG: 0.35, gainB: 0.7, noiseRate: 0.06, memRelax: 0.006,
     lineRate: 0.3,           // where wire lines pass, the noise R/G is pulled 30% per step toward the lines' motion
@@ -423,5 +430,5 @@ void main(){
     pass('show', { f: framebuffer, w, h }, { img }, { res: [w, h] });
   }
 
-  return { step, video, render, reset };
+  return { step, video, render, reset, grid: [FW, FH] };
 }

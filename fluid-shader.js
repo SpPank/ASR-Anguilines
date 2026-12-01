@@ -6,6 +6,7 @@
 //
 //   const fluid = createFluid(gl);         // gl: a WebGL2 context with EXT_color_buffer_float
 //   fluid.step(pointer, lines);            // one simulation step (the sketch ran 60 a second); see step()
+//   fluid.video(texture, dt);              // a new video frame: measure its motion (optical flow); see video()
 //   fluid.render(framebuffer, w, h);       // draw the frame into a framebuffer (null = the canvas), w x h
 //   fluid.reset();                         // empty it
 // It sets all the GL state it needs; a host renderer (e.g. three.js) should reset its own state cache afterwards.
@@ -26,6 +27,7 @@ export function createFluid(gl) {
     noiseScale: 16 / 1.2, noiseSpeed: 0.1125, noiseAmp: 13, blur: 0.25, noiseExponent: 1,
     gainRG: 0.35, gainB: 0.7, noiseRate: 0.06, memRelax: 0.006,
     lineRate: 0.3,           // where wire lines pass, the noise R/G is pulled 30% per step toward the lines' motion
+    flowTexture: 1e-6, flowMotion: 1e-4,   // video optical flow: texture (det) and motion (mean dI^2) it needs to count
     minSpeed: 0.12, blueSpeed: 2.2, whiteSpeed: 4.2, goldSpeed: 7.5,
   };
   const m = 5;                                      // time / velocity: time scale / 5, pushes x 5
@@ -89,7 +91,7 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
           ? vec4(clamp((pos + vec2(cos(a), sin(a)) * rad * (i + 1.0) / n) / vec2(${f(VW)}, ${f(VH)}), 0.004, 0.996), 0, 0)
           : texelFetch(parts, c, 0);
       }`,
-    memory: `uniform sampler2D mem, vel, oC, near, dens, lines; uniform float dt, z, amp; ${NOISE}
+    memory: `uniform sampler2D mem, vel, oC, near, dens, lines, vflow; uniform float dt, z, amp; ${NOISE}
       void main(){ ${P} WALL
         vec2 carried = texture(mem, p - dt * texture(vel, p).xy * INV).xy;
         vec3 q = noiseAt(p, z);
@@ -101,6 +103,9 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
         float w = fall * 2.0 * n(q + vec3(57.1, 23.9, 0), g) * step(1e-4, length(slope)) * min(texture(dens, p).x, ${f(S.densCap)});
         vec2 away = -normalize(slope + 1e-6) * ${f(S.wallPush)};
         vec2 mm = mix(carried, curl * amp, ${f(S.memRelax)}) + away * w * ${f(S.wallPushRate)};
+        // optical flow from the video (shown or not): follow its motion where it moves
+        vec4 V = texture(vflow, p);
+        mm = mix(mm, V.xy / ${f(S.timestep / m / S.gridscale * CELL)}, ${f(S.lineRate)} * V.z);
         // optical flow from the wire lines: where lines pass, follow their motion (frame px per step -> fluid units)
         vec4 L = texture(lines, p);
         if (L.b > 0.5) mm = mix(mm, L.rg / L.b / ${f(S.timestep / m / S.gridscale * CELL)}, ${f(S.lineRate)});
@@ -168,6 +173,31 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
           dir += out_ * texture(near, d.xy).x * min(texture(dens, d.xy).x, ${f(S.densCap)}) * ${f(S.particlePush)};
         o = vec4(clamp(d.xy + dt * dir * INV, 0.001, 0.999), dir);
       }`,
+    gray: `uniform sampler2D video;   // the video's brightness per fluid cell (4 taps)
+      void main(){ ${P}
+        vec2 e = INV * 0.25;
+        vec3 c = texture(video, p - e).rgb + texture(video, p + e).rgb
+               + texture(video, p + vec2(e.x, -e.y)).rgb + texture(video, p + vec2(-e.x, e.y)).rgb;
+        o = vec4(dot(c * 0.25, vec3(0.299, 0.587, 0.114))); }`,
+    flow: `uniform sampler2D cur, prev; uniform float scale;   // Lucas-Kanade optical flow over a 5x5 window
+      float C(ivec2 q){ return texelFetch(cur, q, 0).x; }
+      float Q(ivec2 q){ return texelFetch(prev, q, 0).x; }
+      void main(){
+        ivec2 c = ivec2(gl_FragCoord.xy), X = ivec2(1, 0), Y = ivec2(0, 1);
+        float xx = 0.0, xy = 0.0, yy = 0.0, xt = 0.0, yt = 0.0, tt = 0.0;
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+          ivec2 q = clamp(c + ivec2(x, y), ivec2(1), ivec2(${FW - 2}, ${FH - 2}));
+          float ix = 0.25 * (C(q + X) - C(q - X) + Q(q + X) - Q(q - X));
+          float iy = 0.25 * (C(q + Y) - C(q - Y) + Q(q + Y) - Q(q - Y));
+          float it = C(q) - Q(q);
+          xx += ix * ix; xy += ix * iy; yy += iy * iy; xt += ix * it; yt += iy * it; tt += it * it;
+        }
+        float det = xx * yy - xy * xy;
+        vec2 v = det > 1e-9 ? -vec2(yy * xt - xy * yt, xx * yt - xy * xt) / det : vec2(0);
+        float l = length(v); if (l > 3.0) v *= 3.0 / l;   // cells per video frame (small motions only)
+        // trust it where there is texture to track and something moved
+        float conf = det / (det + ${f(S.flowTexture)}) * smoothstep(0.0, ${f(S.flowMotion)}, tt / 25.0);
+        o = vec4(v * scale, conf, 1.0); }`,
     show: `uniform sampler2D img; uniform vec2 res;
       void main(){ o = vec4(texture(img, gl_FragCoord.xy / res).rgb, 1.0); }`,
   };
@@ -255,6 +285,7 @@ void main(){
   const oC = target(FW, FH, gl.RGBA8, gl.UNSIGNED_BYTE, gl.NEAREST), oN = target(FW, FH, gl.RGBA8, gl.UNSIGNED_BYTE, gl.NEAREST);
   const parts = pingpong(PX, PY, gl.RGBA32F, gl.FLOAT, gl.NEAREST);
   const img = target(VW, VH, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
+  const vgray = pingpong(...field()), vflow = target(...field());   // video brightness (now / last frame), its flow
   const rampTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, rampTex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -282,14 +313,14 @@ void main(){
   function points(program, count) { gl.useProgram(program.p); gl.bindVertexArray(noAttribs); gl.drawArrays(gl.POINTS, 0, count); }
 
   // ---------------- simulation ----------------
-  let next = 0, used = 0, steps = 0;
+  let next = 0, used = 0, steps = 0, hasFrame = false;
   const dt = S.timestep / m / S.gridscale;
 
   function reset() {
     prepare();
-    for (const t of [vel.a, vel.b, pres.a, pres.b, div, curl, mem.a, mem.b]) clear(t);
+    for (const t of [vel.a, vel.b, pres.a, pres.b, div, curl, mem.a, mem.b, vflow]) clear(t);
     clear(parts.a, -1, -1); clear(parts.b, -1, -1);
-    next = used = 0; steps = 0;
+    next = used = 0; steps = 0; hasFrame = false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   prepare();
@@ -310,6 +341,7 @@ void main(){
   // Dragging pushes the fluid (and the noise R/G) the way the pointer moved and spawns particles there, at a rate set
   // by its speed; otherwise particles are emitted where the noise's blue channel is dense.
   // lines: optional WebGLTexture at the fluid grid's size holding (vx, vy, count) of moving lines (frame px per step)
+  // The video's motion (from video()) steers the noise R/G too, wherever the video moves.
   const noLines = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, noLines);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -338,7 +370,8 @@ void main(){
     points(prog.dens, used);
     gl.disable(gl.BLEND);
     // flow memory (noise R/G), blur, steer, swirl, pressure
-    into(mem, 'memory', { mem: mem.a, vel: vel.a, oC, near, dens, lines: { t: lines || noLines } }, { dt, z: steps / 60 * S.noiseSpeed, amp: S.noiseAmp * m });
+    into(mem, 'memory', { mem: mem.a, vel: vel.a, oC, near, dens, lines: { t: lines || noLines }, vflow },
+      { dt, z: steps / 60 * S.noiseSpeed, amp: S.noiseAmp * m });
     into(mem, 'blur', { mem: mem.a, oC });
     into(vel, 'steer', { vel: vel.a, mem: mem.a, oC });
     pass('curl', curl, { vel: vel.a, oC });
@@ -349,6 +382,18 @@ void main(){
     into(vel, 'gradient', { vel: vel.a, pres: pres.a, oC, oN });
     into(parts, 'move', { parts: parts.a, vel: vel.a, oC, near, dens }, { dt });
     steps++;
+  }
+
+  // video(texture, dtVideo): call once per new video frame (texture: a WebGLTexture of the 1920 x 2400 frame layout,
+  // dtVideo: video seconds since the last frame). Measures how the picture moved since then (optical flow, in frame px
+  // per step), which steers the noise R/G in step(); a jump (seek, or a gap while it wasn't called) just starts over.
+  function video(texture, dtVideo) {
+    prepare();
+    into(vgray, 'gray', { video: { t: texture } });
+    if (hasFrame && dtVideo > 0 && dtVideo < 0.2)
+      pass('flow', vflow, { cur: vgray.a, prev: vgray.b }, { scale: CELL / (dtVideo * 60) });
+    else clear(vflow);
+    hasFrame = true;
   }
 
   // draw the particles (additive, onto black) and put the frame into a framebuffer (null = canvas) of size w x h
@@ -365,5 +410,5 @@ void main(){
     pass('show', { f: framebuffer, w, h }, { img }, { res: [w, h] });
   }
 
-  return { step, render, reset };
+  return { step, video, render, reset };
 }

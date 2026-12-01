@@ -1516,16 +1516,19 @@
       const wireVis = new Array(WIRE.echoes).fill(0);
       const wireUniforms = { uWire: { value: null }, uWireOn: { value: 0 } };
 
-      // ================= section 4, first half (desktop only): the fluid shader instead of the starfield =================
-      // Fluid_Room1 (fluid-shader.js) fades in over the video from 7:40 to 8:00, replaces it until halfway through section 4, then
-      // crossfades into the starfield over 30 s. It runs inside this page's WebGL context, on its own clock (advancing
-      // while the video plays), only while it is showing, and starts fresh each time it comes back.
-      const FLUID = { from: 460, fadeIn: 20, fadeOut: 30 }; // fades in from 7:40 to 8:00
-      // halfway through section 4 (which starts at 7:58), where it starts fading into the starfield
-      const fluidHalf = () => WIRE.from + ((vid && isFinite(vid.duration) ? vid.duration : 783.15) - WIRE.from) / 2;
-      const fluidMix = (t) =>
-        Math.min(1, Math.max(0, (t - FLUID.from) / FLUID.fadeIn), Math.max(0, 1 - (t - fluidHalf()) / FLUID.fadeOut));
-      const fluidUniforms = { uFluid: { value: null }, uFluidMix: { value: 0 } };
+      // ================= section 4, first part (desktop only): the fluid shader instead of the starfield =================
+      // Fluid_Room1 (fluid-shader.js) crossfades in from the video from 7:40 to 8:00 and replaces it; from 9:30 to 10:00
+      // the starfield (the video) fades back in on top of it, then from 10:00 to 10:30 the fluid fades out. It runs
+      // inside this page's WebGL context, on its own clock (advancing while the video plays), only while it is
+      // showing, and starts fresh each time it comes back.
+      const FLUID = { from: 460, fadeIn: 20, starsFrom: 570, starsIn: 30, fadeOut: 30 };
+      const ramp = (t, from, len) => Math.min(1, Math.max(0, (t - from) / len));
+      const fluidOut = FLUID.starsFrom + FLUID.starsIn; // 10:00: the starfield is fully in, the fluid starts fading out
+      // how much of the fluid shows, and how much of the video (the starfield) shows with it
+      const fluidMix = (t) => Math.min(ramp(t, FLUID.from, FLUID.fadeIn), 1 - ramp(t, fluidOut, FLUID.fadeOut));
+      const fluidVideo = (t) =>
+        Math.min(1, 1 - ramp(t, FLUID.from, FLUID.fadeIn) + ramp(t, FLUID.starsFrom, FLUID.starsIn));
+      const fluidUniforms = { uFluid: { value: null }, uFluidMix: { value: 0 }, uFluidVid: { value: 1 } };
       let fluid = null,
         fluidRT = null,
         fluidFB = null,
@@ -1551,6 +1554,7 @@
         fluidLastNow = now;
         const mix = vid && fluid ? fluidMix(vid.currentTime) : 0;
         fluidUniforms.uFluidMix.value = mix;
+        fluidUniforms.uFluidVid.value = vid ? fluidVideo(vid.currentTime) : 1;
         if (mix <= 0) {
           fluidWasOn = false;
           return;
@@ -1572,6 +1576,21 @@
         }
         fluid.render(fluidFB, 1280, 1600);
         r.resetState(); // the fluid drives WebGL directly: let three.js rebuild its state cache
+      }
+      // after each render: while the fluid shows, hand every new video frame (just uploaded by three.js; whether the
+      // video itself is showing or not) to the fluid, which measures its motion (optical flow) to steer the noise R/G
+      let fluidVidVersion = -1,
+        fluidVidTime = 0;
+      function fluidVideoTick() {
+        const tex = constantMat.map;
+        if (!fluid || !tex || fluidUniforms.uFluidMix.value <= 0) return;
+        if (tex.version === fluidVidVersion) return;
+        const raw = r.properties.get(tex).__webglTexture;
+        if (!raw) return;
+        fluidVidVersion = tex.version;
+        fluid.video(raw, vid.currentTime - fluidVidTime);
+        fluidVidTime = vid.currentTime;
+        r.resetState();
       }
 
       // Drawing into the fluid: while it shows, a left-drag that starts ON the projection (wall or floor) emits particles
@@ -1618,8 +1637,8 @@
       }
 
       // 3D view: the wall/floor material blends the effects over the video, in display values:
-      // section 2 = difference (rectangles), section 4 = the fluid replacing the video, then add (wire lines in the
-      // paintings) on top
+      // section 2 = difference (rectangles); section 4 = three layers: the video (starfield) at the bottom, the fluid
+      // over it, and the wire lines (in the paintings) over the fluid
       constantMat.onBeforeCompile = (sh) => {
         sh.uniforms.uFX = fxUniforms.uFX;
         sh.uniforms.uFXMix = fxUniforms.uFXMix;
@@ -1627,8 +1646,9 @@
         sh.uniforms.uWireOn = wireUniforms.uWireOn;
         sh.uniforms.uFluid = fluidUniforms.uFluid;
         sh.uniforms.uFluidMix = fluidUniforms.uFluidMix;
+        sh.uniforms.uFluidVid = fluidUniforms.uFluidVid;
         sh.fragmentShader =
-          "uniform sampler2D uFX, uWire, uFluid;\nuniform float uFXMix, uWireOn, uFluidMix;\n" +
+          "uniform sampler2D uFX, uWire, uFluid;\nuniform float uFXMix, uWireOn, uFluidMix, uFluidVid;\n" +
           sh.fragmentShader.replace(
             "#include <map_fragment>",
             `#include <map_fragment>
@@ -1640,12 +1660,13 @@
             }
             if (uFluidMix > 0.0) {
               vec3 v = pow(max(diffuseColor.rgb, 0.0), vec3(1.0 / 2.2));
-              v = mix(v, texture2D(uFluid, vMapUv).rgb, uFluidMix);
+              vec3 F = texture2D(uFluid, vMapUv).rgb * uFluidMix;
+              v = F + v * uFluidVid * (1.0 - max(F.r, max(F.g, F.b))); // the fluid over the video
               diffuseColor.rgb = pow(v, vec3(2.2));
             }
             if (uWireOn > 0.0) {
               vec3 v = pow(max(diffuseColor.rgb, 0.0), vec3(1.0 / 2.2));
-              v = min(v + texture2D(uWire, vMapUv).rgb, 1.0);
+              v = mix(v, vec3(1.0), min(texture2D(uWire, vMapUv).r, 1.0)); // the white lines over everything
               diffuseColor.rgb = pow(v, vec3(2.2));
             }
             #endif`,
@@ -2300,8 +2321,9 @@
         updateCredit();
         fxTick(); // section 2 effect: one step per new video frame (blended in by the wall/floor material)
         wireTick(); // section 4 lines (blended in by the wall/floor material)
-        fluidTick(); // section 4 first half: the fluid shader instead of the starfield
+        fluidTick(); // section 4 until 10:30: the fluid shader, then layered with the starfield
         r.render(s, cam);
+        fluidVideoTick(); // the starfield's motion, for the fluid's noise
       })();
     </script>
   </body>

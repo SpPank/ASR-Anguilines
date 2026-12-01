@@ -1593,16 +1593,29 @@
           turn.x += (rr.gamma - turn.x) * 0.5;
           turn.y += (rr.beta - turn.y) * 0.5;
         });
-        // iPhones only send motion data after the visitor allows it, asked on a tap: on the first tap on the page
+        // iPhones only send motion data after the visitor allows it. Safari only lets the page ask from a finished tap
+        // (touchend / click; a touch STARTING, pointerdown, doesn't count), so ask on those, and keep asking on later
+        // taps until it has been answered (a prompt the visitor dismisses, or a failed ask, tries again next tap).
         const asks = [DeviceOrientationEvent, window.DeviceMotionEvent].filter(
           (E) => E && typeof E.requestPermission === "function",
         );
         if (asks.length) {
+          let asking = false;
           const ask = () => {
-            removeEventListener("pointerdown", ask, true);
-            for (const E of asks) E.requestPermission().catch(() => {});
+            if (asking) return;
+            asking = true;
+            Promise.all(asks.map((E) => E.requestPermission().catch(() => "error")))
+              .then((answers) => {
+                window.motionPermission = answers.join(",");
+                if (answers.every((a) => a === "granted" || a === "denied")) {
+                  removeEventListener("touchend", ask, true);
+                  removeEventListener("click", ask, true);
+                }
+              })
+              .finally(() => (asking = false));
           };
-          addEventListener("pointerdown", ask, true);
+          addEventListener("touchend", ask, true);
+          addEventListener("click", ask, true);
         }
       }
       function tiltTick() {

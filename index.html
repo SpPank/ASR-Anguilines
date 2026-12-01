@@ -492,7 +492,8 @@
       #title [dir="rtl"] {
         text-align: right;
       }
-      #title .thanks b[dir="rtl"] {
+      #title .thanks b[dir="rtl"],
+      #title .thanks .names [dir="rtl"] {
         text-align: center;
       }
       /* section credit under the statement, typed out as the playhead enters each section */
@@ -724,9 +725,9 @@
         <b>Special thanks:</b>
         <div class="names">
           <span>Danza Azteca Itzcoatl Tezcatlipoca</span><span>Christopher Stevens</span><span>David Boynton</span
-          ><span><a href="https://www.linadib.com/" target="_blank" rel="noopener">Lina Dib</a></span
+          ><span><a href="https://www.linadib.com/" target="_blank" rel="noopener" data-ar="لينا ديب">Lina Dib</a></span
           ><span><a href="https://dotsimulate.com/" target="_blank" rel="noopener">dotsimulate</a></span
-          ><span>DJ Sayeed</span><span>Wane Manual</span><span>Evan Coleman</span>
+          ><span data-ar="دي جي سعيد">DJ Sayeed</span><span>Wane Manual</span><span>Evan Coleman</span>
         </div>
       </div>
     </div>
@@ -895,13 +896,14 @@
         function split(root) {
           const chars = [];
           const holder = root.closest("[lang]") || document.documentElement;
-          const words = !!root.closest('[dir="rtl"]'); // right-to-left text (Arabic): whole words, faded in, no scramble
+          // right-to-left text (Arabic, a whole block or a single name): whole words, faded in, no scramble
+          const words = (n) => !!n.parentElement.closest('[dir="rtl"]');
           const pool = cjkPool(holder.lang); // Chinese / Japanese: scramble through that language's characters
           (function wrap(node) {
             for (const n of [...node.childNodes]) {
               if (n.nodeType === 3) {
                 const frag = document.createDocumentFragment();
-                if (words) {
+                if (words(n)) {
                   // Arabic letters change shape depending on their neighbours and the line runs right to left: a word
                   // has to stay one piece of ordinary text, so each word appears as a unit
                   for (const part of n.textContent.split(/(\s+)/)) {
@@ -1079,7 +1081,18 @@
             .replace(/>\s+|\s+</g, (m) => m.trim())
             .trim();
         for (const n of [...namesEl.childNodes]) if (n.nodeType === 3) n.remove();
-        const nameChars = split(namesEl);
+        // the names stay as written, except that Arabic names (data-ar) are written in Arabic script on the Arabic page
+        const NAMES_HTML = namesEl.innerHTML;
+        function splitNames(l) {
+          namesEl.innerHTML = NAMES_HTML;
+          if (l === "ar")
+            for (const el of namesEl.querySelectorAll("[data-ar]")) {
+              el.textContent = el.dataset.ar;
+              markLang(el, "ar");
+            }
+          return split(namesEl);
+        }
+        let nameChars = splitNames(lang);
         const thanksChars = thanksHeadChars.concat(nameChars);
         let titleRun = null; // the title keeps running (re-randomizing); kept so a language switch can restart it
         titleEl.classList.add("typing");
@@ -1160,13 +1173,14 @@
         function swapThanks() {
           if (swappingThanks || !window.thanksTyped || thanksLang === lang) return;
           swappingThanks = true;
-          dissolve(thanksHeadChars).then(() => {
+          dissolve(thanksHeadChars.concat(nameChars)).then(() => {
             thanksLang = lang;
             thanksHead.textContent = THANKS[lang];
             markLang(thanksHead, lang);
             thanksHeadChars = split(thanksHead);
-            freeze(thanksHeadChars);
-            run(thanksHeadChars, TEXT_STEP_MS).typed.then(() => {
+            nameChars = splitNames(lang);
+            freeze(thanksHeadChars.concat(nameChars));
+            run(thanksHeadChars.concat(nameChars), TEXT_STEP_MS).typed.then(() => {
               swappingThanks = false;
               swapThanks();
             });
@@ -1190,7 +1204,7 @@
           window.creditTyped = false; // the credit (3D page script) re-types after the statement
           if (titleRun) titleRun.cancel();
           dissolve(titleChars.concat(statementChars, thanksHeadChars, nameChars)).then(() => {
-            for (const c of titleChars.concat(nameChars)) {
+            for (const c of titleChars) {
               // unchanged text: hide it again to retype it
               c.el.classList.remove("on");
               c.el.textContent = c.target;
@@ -1208,7 +1222,8 @@
             thanksHead.textContent = THANKS[lang];
             markLang(thanksHead, lang);
             thanksHeadChars = split(thanksHead);
-            freeze(thanksHeadChars);
+            nameChars = splitNames(lang);
+            freeze(thanksHeadChars.concat(nameChars));
             titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE);
             titleRun.typed
               .then(() => run(statementChars, TEXT_STEP_MS).typed)

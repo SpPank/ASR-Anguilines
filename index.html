@@ -1574,7 +1574,11 @@
         noiseDamp: 1,
         // turbulence while the noise moves: turbulence x its speed (noise units / s), up to turbMax
         turbulence: 2,
-        turbMax: 1.5,
+        turbMax: 3,
+        // the gyroscope: turning speed is capped at gyroMax (deg/s); turning also stirs turbulence directly,
+        // gyroTurb per 100 deg/s
+        gyroMax: 90,
+        gyroTurb: 4,
       };
       // the noise texture's motion: a position + velocity, pushed by the phone's tilt / turning, slowed by friction
       const noisePhys = { x: 0, y: 0, vx: 0, vy: 0 },
@@ -1648,8 +1652,10 @@
         // tip the top down -> up / lift it -> down, as the tilt angle does; capped at 3 frames per second
         const clamp = (v, m) => Math.max(-m, Math.min(m, v));
         // (left-right: rolling right pulls right, the same "downhill" way as the tilt angle; up/down already matched)
-        tiltDrift[0] = clamp(clamp(tiltNow.x - tiltBase.x, 1) * FLUID.tilt + (turn.x / 100) * FLUID.pan, 3);
-        tiltDrift[1] = clamp(clamp(tiltNow.y - tiltBase.y, 1) * FLUID.tilt - (turn.y / 100) * FLUID.pan, 3);
+        const tx = clamp(turn.x, FLUID.gyroMax),
+          ty = clamp(turn.y, FLUID.gyroMax); // turning speed, capped
+        tiltDrift[0] = clamp(clamp(tiltNow.x - tiltBase.x, 1) * FLUID.tilt + (tx / 100) * FLUID.pan, 3);
+        tiltDrift[1] = clamp(clamp(tiltNow.y - tiltBase.y, 1) * FLUID.tilt - (ty / 100) * FLUID.pan, 3);
         return tiltDrift;
       }
       const ramp = (t, from, len) => Math.min(1, Math.max(0, (t - from) / len));
@@ -1722,7 +1728,12 @@
         noiseShift[0] = noisePhys.x;
         noiseShift[1] = noisePhys.y;
         // the faster the noise slides, the more turbulent the flow (calms as it glides to a stop)
-        const noiseTurb = Math.min(FLUID.turbMax, Math.hypot(noisePhys.vx, noisePhys.vy) * FLUID.turbulence);
+        // + turning the phone stirs it directly (gyroscope speed, capped), much more strongly
+        const gyroSpeed = Math.min(FLUID.gyroMax, Math.hypot(turn.x, turn.y));
+        const noiseTurb = Math.min(
+          FLUID.turbMax,
+          Math.hypot(noisePhys.vx, noisePhys.vy) * FLUID.turbulence + (gyroSpeed / 100) * FLUID.gyroTurb,
+        );
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {

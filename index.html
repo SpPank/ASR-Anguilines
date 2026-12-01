@@ -1564,10 +1564,10 @@
         gainPaused: 0.1,
         gainFade: 0.0033,
         // phones: tilting the phone makes the particles drift "downhill", up to tilt x frame per second at full tilt
-        tilt: 1.5,
+        tilt: 0.015,
         // phones: turning the phone (gyroscope) sweeps the particles the other way, like water sloshing in a turned
         // glass: pan (turn left/right) -> sideways, tilt up/down -> up/down; frame per second per 100 deg/s of turning
-        pan: 1.5,
+        pan: 0.015,
       };
       // Phone tilt -> the particles' drift. Reacts to CHANGES in how the phone is held: the reading is measured
       // against a baseline that slowly follows it (~3 s), so holding the phone at any angle settles back to no drift.

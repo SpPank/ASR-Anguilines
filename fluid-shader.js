@@ -47,8 +47,11 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
   float vn(vec3 x){ vec3 i = floor(x), t = fract(x); t = t * t * (3.0 - 2.0 * t);
     return mix(mix(mix(h(i), h(i + vec3(1, 0, 0)), t.x), mix(h(i + vec3(0, 1, 0)), h(i + vec3(1, 1, 0)), t.x), t.y),
                mix(mix(h(i + vec3(0, 0, 1)), h(i + vec3(1, 0, 1)), t.x), mix(h(i + vec3(0, 1, 1)), h(i + vec3(1, 1, 1)), t.x), t.y), t.z); }
+  // soft (0..1) blurs the noise: it fades out the two finer octaves, leaving the broad base layer (1 = fully soft)
+  uniform float soft;
   float n(vec3 x, float g){
-    float v = (vn(x) + g * vn(x * 2.0) + g * g * vn(x * 4.0)) / (1.0 + g + g * g) * 2.0 - 1.0;
+    float g2 = g * (1.0 - soft), g3 = g * g * (1.0 - soft) * (1.0 - soft);
+    float v = (vn(x) + g2 * vn(x * 2.0) + g3 * vn(x * 4.0)) / (1.0 + g2 + g3) * 2.0 - 1.0;
     return 0.5 + 0.5 * sign(v) * pow(abs(v), ${f(S.noiseExponent)});
   }
   vec3 noiseAt(vec2 uv, float z){ return vec3(uv * vec2(${f(S.noiseScale)}, ${f(S.noiseScale * FH / FW)}), z); }
@@ -110,12 +113,12 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
         vec4 L = texture(lines, p);
         if (L.b > 0.5) mm = mix(mm, L.rg / L.b / ${f(S.timestep / m / S.gridscale * CELL)}, ${f(S.lineRate)});
         o = vec4(mm, 0, 0); }`,
-    blur: `uniform sampler2D mem, oC;
+    blur: `uniform sampler2D mem, oC; uniform float amount;
       void main(){ ${P} WALL
         vec2 s = 4.0 * texture(mem, p).xy
                + 2.0 * (N(mem, 1, 0).xy + N(mem, -1, 0).xy + N(mem, 0, 1).xy + N(mem, 0, -1).xy)
                + N(mem, 1, 1).xy + N(mem, -1, 1).xy + N(mem, 1, -1).xy + N(mem, -1, -1).xy;
-        o = vec4(mix(texture(mem, p).xy, s / 16.0, ${f(S.blur)}), 0, 0); }`,
+        o = vec4(mix(texture(mem, p).xy, s / 16.0, amount), 0, 0); }`,
     steer: `uniform sampler2D vel, mem, oC;
       void main(){ ${P} WALL o = vec4(mix(texture(vel, p).xy, texture(mem, p).xy, ${f(S.noiseRate)}), 0, 0); }`,
     curl: `uniform sampler2D vel, oC;
@@ -345,7 +348,17 @@ void main(){
   const noLines = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, noLines);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-  function step(pointer, lines = null) {
+  // noiseTime: seconds that set the noise field's z position (its drift). The page passes the playhead's time, so the
+  // noise moves with the video and holds still while it's paused (the fluid and particles keep simulating).
+  // Without it, the noise drifts with the step count (60 steps = 1 s).
+  // blur: how much the noise field (the flow memory that steers the fluid) is blurred each step, 0..1 (default 0.25;
+  // the page raises it a little while the video is paused, softening the noise's pull).
+  // soft: blurs the RGB noise itself (R/G steer the flow, B places new particles), 0 = full detail, 1 = only the
+  // broad base octave (the page eases it up while paused).
+  // gain: strength of the noise's push on the flow, 0..1 (the page fades it gradually to 0.1 while paused, so the
+  // fluid settles toward semi-still).
+  function step(pointer, lines = null, noiseTime = null, blur = S.blur, soft = 0, gain = 1) {
+    const z = (noiseTime ?? steps / 60) * S.noiseSpeed;
     prepare();
     into(vel, 'advect', { vel: vel.a, oC }, { dt });
     if (pointer) {
@@ -359,7 +372,7 @@ void main(){
       }
     } else {
       const [lo, hi] = slots(S.emitPerStep);
-      into(parts, 'emit', { parts: parts.a }, { lo, hi, z: steps / 60 * S.noiseSpeed, seed: steps });
+      into(parts, 'emit', { parts: parts.a }, { lo, hi, z, seed: steps, soft });
     }
     // particle density per fluid cell
     gl.bindFramebuffer(gl.FRAMEBUFFER, dens.f); gl.viewport(0, 0, FW, FH);
@@ -371,8 +384,8 @@ void main(){
     gl.disable(gl.BLEND);
     // flow memory (noise R/G), blur, steer, swirl, pressure
     into(mem, 'memory', { mem: mem.a, vel: vel.a, oC, near, dens, lines: { t: lines || noLines }, vflow },
-      { dt, z: steps / 60 * S.noiseSpeed, amp: S.noiseAmp * m });
-    into(mem, 'blur', { mem: mem.a, oC });
+      { dt, z, amp: S.noiseAmp * m * gain, soft });
+    into(mem, 'blur', { mem: mem.a, oC }, { amount: blur });
     into(vel, 'steer', { vel: vel.a, mem: mem.a, oC });
     pass('curl', curl, { vel: vel.a, oC });
     into(vel, 'vorticity', { vel: vel.a, curl, near, dens }, { strength: S.timestep / m * S.vorticity });

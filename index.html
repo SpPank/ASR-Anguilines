@@ -712,9 +712,7 @@
       </p>
       <p class="premiere">
         Shown at the premiere of
-        <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener"
-          >ÅRT ĈLUB</a
-        >
+        <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>
         from November 2024 - May 2026.
       </p>
       <div class="credit" aria-live="polite">
@@ -1019,13 +1017,7 @@
                   c.phase = 3;
                   c.solvedOnce = true;
                 }
-              } else if (
-                reroll > 0 &&
-                c.phase === 3 &&
-                !isSpace(c.target) &&
-                !c.word &&
-                Math.random() < reroll
-              ) {
+              } else if (reroll > 0 && c.phase === 3 && !isSpace(c.target) && !c.word && Math.random() < reroll) {
                 // a settled character occasionally scrambles again and re-solves (fresh random solve time)
                 c.phase = 1;
                 c.t0 = now;
@@ -1500,19 +1492,39 @@
       // ================= section 2: the Rectangles shader over the video (rectangles-shader.js) =================
       let fx = null,
         fxR = null,
-        fxLastT = -1;
+        fxLastT = -1,
+        fxLastNow = performance.now(),
+        fxTime = 0, // the effect's own clock (drives its drift): keeps running whether the video plays or not
+        fxLevelT = FX.from; // where in the music track the effect reads its audio level
       const fxUniforms = { uFX: { value: null }, uFXMix: { value: 0 } };
-      // advance the effect one step per new video frame while in section 2; returns the current mix (0 = off)
+      const fxEnd = FX.to + FX.fadeOut; // the music track covers 3:36 to 6:20
+      // each frame while the playhead is in section 2: one step of the effect. It keeps animating while the video is
+      // paused: the audio level then carries on through the track from where the video stopped (looping within the
+      // section), so the rectangles keep reacting. Returns the current mix (0 = off).
       function fxTick() {
+        const now = performance.now(),
+          dtReal = Math.min(0.1, (now - fxLastNow) / 1000);
+        fxLastNow = now;
         if (!vid || !fx) return 0;
         const t = vid.currentTime,
           mix = fxMix(t);
-        let dt = t - fxLastT;
-        fxLastT = t;
-        if (mix > 0 && dt !== 0) {
-          if (dt < 0 || dt > 0.25) dt = 1 / 60; // seek: carry on from here
-          fx.step(fxLevel(t), dt, t);
+        if (mix > 0) {
+          let dt;
+          if (!vid.paused) {
+            dt = t - fxLastT;
+            if (dt <= 0 || dt > 0.25) dt = dtReal; // seek or stall: carry on from here at real time
+            fxLevelT = t;
+          } else {
+            dt = dtReal;
+            if (t !== fxLastT)
+              fxLevelT = t; // moved the playhead while paused: carry on from there
+            else fxLevelT += dtReal;
+            if (fxLevelT >= fxEnd) fxLevelT = FX.from + ((fxLevelT - FX.from) % (fxEnd - FX.from));
+          }
+          fxTime += dt;
+          fx.step(fxLevel(fxLevelT), dt, fxTime);
         }
+        fxLastT = t;
         fxUniforms.uFX.value = fx.texture;
         fxUniforms.uFXMix.value = mix;
         return mix;
@@ -1536,7 +1548,22 @@
       // the starfield (the video) fades back in on top of it, then from 10:00 to 10:30 the fluid fades out. It runs
       // inside this page's WebGL context, on its own clock (advancing while the video plays), only while it is
       // showing, and starts fresh each time it comes back.
-      const FLUID = { from: 460, fadeIn: 20, starsFrom: 570, starsIn: 30, fadeOut: 30 };
+      // blur / blurPaused: how much the flow memory is blurred each step while playing / paused
+      // softPaused: how much the RGB noise itself is blurred while paused (0 = full detail, 1 = only its broad layer)
+      const FLUID = {
+        from: 460,
+        fadeIn: 20,
+        starsFrom: 570,
+        starsIn: 30,
+        fadeOut: 30,
+        blur: 0.25,
+        blurPaused: 0.5,
+        softPaused: 1,
+        // gainPaused: the noise's push on the flow while paused (fraction of normal); gainFade: how gradually it gets
+        // there (per step at 60 steps/s: 0.0033 takes about 5 s to cover most of the way)
+        gainPaused: 0.1,
+        gainFade: 0.0033,
+      };
       const ramp = (t, from, len) => Math.min(1, Math.max(0, (t - from) / len));
       const fluidOut = FLUID.starsFrom + FLUID.starsIn; // 10:00: the starfield is fully in, the fluid starts fading out
       // how much of the fluid shows, and how much of the video (the starfield) shows with it
@@ -1548,6 +1575,9 @@
         fluidRT = null,
         fluidFB = null,
         fluidAcc = 0,
+        fluidBlur = FLUID.blur,
+        fluidSoft = 0,
+        fluidGain = 1,
         fluidLastNow = performance.now(),
         fluidWasOn = false;
       if (!MOBILE) {
@@ -1579,13 +1609,28 @@
           fluidAcc = 0;
           fluidWasOn = true;
         }
-        if (!vid.paused) fluidAcc = Math.min(fluidAcc + dtReal * vid.playbackRate, 3 / 60);
+        // simulates in real time whether the video plays or is paused, but only while the playhead is inside the fluid's
+        // window (7:40, where it starts fading in, to 10:30, where it has fully faded out: mix > 0 above)
+        fluidAcc = Math.min(fluidAcc + dtReal, 3 / 60);
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? r.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {
           fluidAcc -= 1 / 60;
           const p = fluidPointer;
-          fluid.step(p.down ? { x: p.x, y: p.y, px: p.px, py: p.py } : null, lines);
+          // the noise's z drift follows the playhead: it moves while the video plays and holds still while paused;
+          // while paused the noise field is also blurred a little more (eased over ~0.5 s each way)
+          fluidBlur += ((vid.paused ? FLUID.blurPaused : FLUID.blur) - fluidBlur) * 0.04;
+          fluidSoft += ((vid.paused ? FLUID.softPaused : 0) - fluidSoft) * 0.04; // the RGB noise itself, too
+          // the noise's push fades very gradually toward 10% while paused (fluid settles semi-still), back on play
+          fluidGain += ((vid.paused ? FLUID.gainPaused : 1) - fluidGain) * (vid.paused ? FLUID.gainFade : 0.02);
+          fluid.step(
+            p.down ? { x: p.x, y: p.y, px: p.px, py: p.py } : null,
+            lines,
+            vid.currentTime - FLUID.from,
+            fluidBlur,
+            fluidSoft,
+            fluidGain,
+          );
           p.px = p.x;
           p.py = p.y;
         }
@@ -1701,9 +1746,13 @@
           dtReal = Math.min(0.1, (now - wireLastNow) / 1000);
         wireLastNow = now;
         if (!vid || !wire) return false;
-        if (!vid.paused) wireClock += dtReal * vid.playbackRate;
+        wireClock += dtReal; // the lines keep moving whether the video plays or is paused
         const sw = wireSwitch(vid.currentTime);
-        if (!wireHist.length || wireHist[wireHist.length - 1][0] !== wireClock || wireHist[wireHist.length - 1][1] !== sw)
+        if (
+          !wireHist.length ||
+          wireHist[wireHist.length - 1][0] !== wireClock ||
+          wireHist[wireHist.length - 1][1] !== sw
+        )
           wireHist.push([wireClock, sw]);
         const keep = wireClock - (WIRE.echoes + 1) * WIRE.delay;
         while (wireHist.length > 2 && wireHist[1][0] <= keep) wireHist.shift();

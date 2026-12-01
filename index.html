@@ -740,6 +740,8 @@
       (function () {
         "use strict";
         const WAIT_MS = 500; // pause after page load before the title starts
+        // phones: no randomizing at all, the text just types out letter by letter (and simply clears on a language switch)
+        const PLAIN_TEXT = document.documentElement.classList.contains("mobile");
         const TITLE_STEP_MS = 1000 / 30; // title: one new character + one glyph change every 1/30 s
         const TEXT_STEP_MS = 1000 / 60; // statement + credit: every 1/60 s
         const WORD_STEPS = 4; // whole words (Arabic) appear one every 4 steps (~15 words/s), each fading in
@@ -989,14 +991,15 @@
               wordWait = 0;
               const c = chars[next++];
               c.el.classList.add("on");
-              if (!isSpace(c.target) && !c.word) {
+              if (!isSpace(c.target) && !c.word && !PLAIN_TEXT) {
                 c.phase = 1;
                 c.t0 = now;
                 setCaps(c, profile);
                 c.el.textContent = pick(c.pool || ALL);
               } else {
                 c.phase = 3;
-                if (c.word) c.solvedOnce = true;
+                if (c.word || PLAIN_TEXT) c.solvedOnce = true;
+                if (PLAIN_TEXT && !c.word) c.el.textContent = c.target;
               }
               if (next === chars.length) resolveTyped();
             }
@@ -1017,7 +1020,14 @@
                   c.phase = 3;
                   c.solvedOnce = true;
                 }
-              } else if (reroll > 0 && c.phase === 3 && !isSpace(c.target) && !c.word && Math.random() < reroll) {
+              } else if (
+                reroll > 0 &&
+                !PLAIN_TEXT &&
+                c.phase === 3 &&
+                !isSpace(c.target) &&
+                !c.word &&
+                Math.random() < reroll
+              ) {
                 // a settled character occasionally scrambles again and re-solves (fresh random solve time)
                 c.phase = 1;
                 c.t0 = now;
@@ -1131,6 +1141,11 @@
                     c.gone = true;
                     continue;
                   } // a whole word just fades out
+                  if (PLAIN_TEXT) {
+                    c.el.textContent = " "; // phones: a letter simply clears, no scramble
+                    c.gone = true;
+                    continue;
+                  }
                   if (!c.outEnd) c.outEnd = now + solveTime(TEXT_SOLVE);
                   if (now >= c.outEnd) {
                     c.el.textContent = " ";
@@ -1679,8 +1694,8 @@
       let fluidR = null,
         fluidW = 1280,
         fluidH = 1600;
-      // phones: half the particles, a grid twice as coarse (8 px cells: 240 x 300), particles twice the size
-      const FLUID_PHONE = { cell: 8, particles: 0.5, pointSize: 10 };
+      // phones: a quarter of the particles, a grid twice as coarse (8 px cells: 240 x 300), particles twice the size
+      const FLUID_PHONE = { cell: 8, particles: 0.25, pointSize: 10 }; // 32,768 particles
       function setupFluid(renderer, w, h, opts = {}) {
         fluidR = renderer;
         fluidW = w;

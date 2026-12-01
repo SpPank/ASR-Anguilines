@@ -2030,6 +2030,11 @@
       }
       const togglePlay = () => {
         if (!vid) return;
+        if (MOBILE) {
+          // phones: plain play / pause, no record-player slow-down and pick-up
+          vid.paused ? vid.play().catch(() => {}) : vid.pause();
+          return;
+        }
         const playing = vinyl.dir ? vinyl.dir > 0 : !vid.paused;
         playing ? vinylStop() : vinylStart();
       };

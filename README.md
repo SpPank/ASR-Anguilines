@@ -35,6 +35,5 @@ Never publish the key file.
 
 ## Fonts
 
-- Jost, bundled in `fonts/` (SIL Open Font License, see `fonts/OFL.txt`).
-- GT Cinetype (Grilli Type) is used for the ÅRT ĈLUB name but is not included (commercial license). Add
-  `fonts/GT-Cinetype-Regular.woff2` yourself if you hold a license; otherwise that name shows in Jost.
+All text is set in Jost, bundled in `fonts/` (SIL Open Font License, see `fonts/OFL.txt`). Arabic, Chinese and
+Japanese use the visitor's system fonts, since Jost doesn't cover them.

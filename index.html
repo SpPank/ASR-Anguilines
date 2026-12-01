@@ -365,20 +365,6 @@
         font-display: swap;
         unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
       }
-      /* GT Cinetype Regular (Art Club's identity font), used only for the Art Club name in the premiere line
-   (a link to the exhibit page; stays Regular weight since only that weight is bundled) */
-      @font-face {
-        font-family: "GT Cinetype";
-        src: url(fonts/GT-Cinetype-Regular.woff2) format("woff2");
-        font-weight: 400;
-        font-style: normal;
-        font-display: swap;
-      }
-      #title .ac {
-        font-family: "GT Cinetype", "Jost", sans-serif;
-        font-weight: 400;
-        font-style: normal;
-      }
       /* title in the empty space on the right */
       /* centered on the point 3/4 of the way across the screen (right quarter), vertically centered */
       /* top (--ty) is set by script: centered while the panel fits the window, otherwise a margin below the top of the
@@ -1074,7 +1060,11 @@
         // the names sit in a 2-column grid: drop the source-formatting whitespace between them (and trim inside each
         // name), otherwise every space would become its own typed span and an extra grid cell
         const namesEl = titleEl.querySelector(".thanks .names");
-        for (const name of namesEl.children) name.innerHTML = name.innerHTML.replace(/\s+/g, " ").replace(/>\s+|\s+</g, (m) => m.trim()).trim();
+        for (const name of namesEl.children)
+          name.innerHTML = name.innerHTML
+            .replace(/\s+/g, " ")
+            .replace(/>\s+|\s+</g, (m) => m.trim())
+            .trim();
         for (const n of [...namesEl.childNodes]) if (n.nodeType === 3) n.remove();
         const nameChars = split(namesEl);
         const thanksChars = thanksHeadChars.concat(nameChars);
@@ -1086,10 +1076,7 @@
           .then(() => document.fonts.load("300 20px Jost"))
           .then(() =>
             Promise.all(
-              ["300 20px Jost", "600 20px Jost", "italic 300 20px Jost"]
-                .map((f) => document.fonts.load(f, "Жж"))
-                // GT Cinetype is optional (not published): if its file is missing, carry on with Jost
-                .concat(document.fonts.load("400 20px 'GT Cinetype'", "ÅRT ĈLUB Art Club").catch(() => [])),
+              ["300 20px Jost", "600 20px Jost", "italic 300 20px Jost"].map((f) => document.fonts.load(f, "Жж")),
             ),
           )
           .then(() => document.fonts.ready)

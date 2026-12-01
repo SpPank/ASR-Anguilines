@@ -1088,7 +1088,8 @@
             Promise.all(
               ["300 20px Jost", "600 20px Jost", "italic 300 20px Jost"]
                 .map((f) => document.fonts.load(f, "Жж"))
-                .concat(document.fonts.load("400 20px 'GT Cinetype'", "ÅRT ĈLUB Art Club")),
+                // GT Cinetype is optional (not published): if its file is missing, carry on with Jost
+                .concat(document.fonts.load("400 20px 'GT Cinetype'", "ÅRT ĈLUB Art Club").catch(() => [])),
             ),
           )
           .then(() => document.fonts.ready)

@@ -170,7 +170,7 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
         }
         o = vec4(clamp(uv, 0.004, 0.996), 0, 0);
       }`,
-    move: `uniform sampler2D parts, vel, oC, near, dens; uniform float dt;
+    move: `uniform sampler2D parts, vel, oC, near, dens; uniform float dt; uniform vec2 tilt;
       void main(){
         vec4 d = texelFetch(parts, ivec2(gl_FragCoord.xy), 0);
         bool wall = texture(oC, d.xy).x > 0.0;
@@ -178,7 +178,7 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
                           texture(near, d.xy + vec2(0, INV.y)).x - texture(near, d.xy - vec2(0, INV.y)).x);
         vec2 out_ = length(slope) > 1e-4 ? -normalize(slope) : normalize(vec2(0.5) - d.xy + 1e-6);
         if (wall) { o = vec4(clamp(d.xy + out_ * INV, 0.001, 0.999), 0, 0); return; }
-        vec2 dir = mix(texture(vel, d.xy).xy, d.zw, ${f(S.inertia)});
+        vec2 dir = mix(texture(vel, d.xy).xy, d.zw, ${f(S.inertia)}) + tilt;   // + the device's tilt ("gravity")
         if (length(slope) > 1e-4)
           dir += out_ * texture(near, d.xy).x * min(texture(dens, d.xy).x, ${f(S.densCap)}) * ${f(S.particlePush)};
         o = vec4(clamp(d.xy + dt * dir * INV, 0.001, 0.999), dir);
@@ -364,7 +364,11 @@ void main(){
   // broad base octave (the page eases it up while paused).
   // gain: strength of the noise's push on the flow, 0..1 (the page fades it gradually to 0.1 while paused, so the
   // fluid settles toward semi-still).
-  function step(pointer, lines = null, noiseTime = null, blur = S.blur, soft = 0, gain = 1) {
+  // tilt: [x, y] a steady drift of the particles, like gravity on grains in water (the page feeds it from the phone's
+  // motion sensors), in frame widths / heights per second (x right, y up); the fluid itself isn't pushed (an
+  // incompressible fluid in a closed box would cancel a uniform push).
+  const tiltK = (FW / (60 * dt)) * (1 - S.inertia); // drift (frame fraction / s) -> the move pass's per-step units
+  function step(pointer, lines = null, noiseTime = null, blur = S.blur, soft = 0, gain = 1, tilt = [0, 0]) {
     const z = (noiseTime ?? steps / 60) * S.noiseSpeed;
     prepare();
     into(vel, 'advect', { vel: vel.a, oC }, { dt });
@@ -400,7 +404,7 @@ void main(){
     clear(pres.a);
     for (let i = 0; i < 40; i++) into(pres, 'jacobi', { x: pres.a, b: div, oC, oN });
     into(vel, 'gradient', { vel: vel.a, pres: pres.a, oC, oN });
-    into(parts, 'move', { parts: parts.a, vel: vel.a, oC, near, dens }, { dt });
+    into(parts, 'move', { parts: parts.a, vel: vel.a, oC, near, dens }, { dt, tilt: [tilt[0] * tiltK, tilt[1] * tiltK] });
     steps++;
   }
 

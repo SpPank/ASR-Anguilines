@@ -1563,7 +1563,46 @@
         // there (per step at 60 steps/s: 0.0033 takes about 5 s to cover most of the way)
         gainPaused: 0.1,
         gainFade: 0.0033,
+        // phones: tilting the phone makes the particles drift "downhill", up to tilt x frame per second at full tilt
+        tilt: 0.3,
       };
+      // Phone tilt -> the particles' drift. Reacts to CHANGES in how the phone is held: the reading is measured
+      // against a baseline that slowly follows it (~3 s), so holding the phone at any angle settles back to no drift.
+      const tiltNow = { x: 0, y: 0 },
+        tiltBase = { x: 0, y: 0, set: false },
+        tiltDrift = [0, 0];
+      let tiltLastNow = performance.now();
+      if (MOBILE && "DeviceOrientationEvent" in window) {
+        addEventListener("deviceorientation", (e) => {
+          if (e.beta == null || e.gamma == null) return;
+          // the in-screen pull of gravity: gamma tips left/right, beta tips toward/away from you (x right, y up)
+          const rad = Math.PI / 180;
+          tiltNow.x = Math.sin(e.gamma * rad);
+          tiltNow.y = -Math.sin(Math.max(-90, Math.min(90, e.beta)) * rad);
+          if (!tiltBase.set) Object.assign(tiltBase, tiltNow, { set: true });
+        });
+        // iPhones only send motion data after the visitor allows it, asked on a tap: on the first tap on the page
+        if (typeof DeviceOrientationEvent.requestPermission === "function") {
+          const ask = () => {
+            removeEventListener("pointerdown", ask, true);
+            DeviceOrientationEvent.requestPermission().catch(() => {});
+          };
+          addEventListener("pointerdown", ask, true);
+        }
+      }
+      function tiltTick() {
+        const now = performance.now(),
+          gap = (now - tiltLastNow) / 1000,
+          dt = Math.min(0.1, gap);
+        tiltLastNow = now;
+        if (gap > 0.5) Object.assign(tiltBase, { x: tiltNow.x, y: tiltNow.y }); // back after a while: start level
+        const k = 1 - Math.exp(-dt / 3); // the baseline follows how the phone is held, over ~3 s
+        tiltBase.x += (tiltNow.x - tiltBase.x) * k;
+        tiltBase.y += (tiltNow.y - tiltBase.y) * k;
+        tiltDrift[0] = Math.max(-1, Math.min(1, tiltNow.x - tiltBase.x)) * FLUID.tilt;
+        tiltDrift[1] = Math.max(-1, Math.min(1, tiltNow.y - tiltBase.y)) * FLUID.tilt;
+        return tiltDrift;
+      }
       const ramp = (t, from, len) => Math.min(1, Math.max(0, (t - from) / len));
       const fluidOut = FLUID.starsFrom + FLUID.starsIn; // 10:00: the starfield is fully in, the fluid starts fading out
       // how much of the fluid shows, and how much of the video (the starfield) shows with it
@@ -1623,6 +1662,7 @@
         // simulates in real time whether the video plays or is paused, but only while the playhead is inside the fluid's
         // window (7:40, where it starts fading in, to 10:30, where it has fully faded out: mix > 0 above)
         fluidAcc = Math.min(fluidAcc + dtReal, 3 / 60);
+        const tiltNowDrift = tiltTick(); // phones: the particles drift with the phone's tilt (0 elsewhere)
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {
@@ -1641,6 +1681,7 @@
             fluidBlur,
             fluidSoft,
             fluidGain,
+            tiltNowDrift,
           );
           p.px = p.x;
           p.py = p.y;

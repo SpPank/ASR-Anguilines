@@ -507,9 +507,6 @@
         color: rgba(255, 255, 255, 0.85);
         transition: opacity 0.6s;
       }
-      #title .credit.out {
-        opacity: 0;
-      }
       #title .credit .head {
         font-weight: 500;
         letter-spacing: 0.04em;
@@ -542,7 +539,6 @@
         column-gap: 1.4em;
         text-align: center;
       }
-      /* links stay clickable even though the title block lets drags through to the 3D view */
       /* the text itself is selectable / copyable; the padding around it still lets drags through
    to the 3D view */
       #title .main,
@@ -715,7 +711,7 @@
       </p>
       <p class="premiere">
         Shown at the premiere of
-        <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener"
+        <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener"
           >ÅRT ĈLUB</a
         >
         from November 2024 - May 2026.
@@ -744,7 +740,6 @@
       // Order on the page: title (1/30 s steps) -> statement (1/60 s steps) -> section credit (1/60 s steps).
       (function () {
         "use strict";
-        const SCRAMBLE = true; // false = plain type-out, no randomizer
         const WAIT_MS = 500; // pause after page load before the title starts
         const TITLE_STEP_MS = 1000 / 30; // title: one new character + one glyph change every 1/30 s
         const TEXT_STEP_MS = 1000 / 60; // statement + credit: every 1/60 s
@@ -807,14 +802,14 @@
         const thanksHead = titleEl.querySelector(".thanks b");
         const premiereEl = titleEl.querySelector(".premiere");
         const PREMIERE = {
-          en: 'Shown at the premiere of <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> from November 2024 - May 2026.',
-          es: 'Exhibido en el estreno de <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de noviembre de 2024 a mayo de 2026.',
-          fr: 'Présenté lors de l’inauguration d’<a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de novembre 2024 à mai 2026.',
-          ru: 'Показано на открытии <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, с ноября 2024 по май 2026 года.',
-          de: 'Gezeigt bei der Premiere von <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> von November 2024 bis Mai 2026.',
-          ar: 'عُرض في افتتاح <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> من نوفمبر 2024 إلى مايو 2026.',
-          zh: '于 <a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> 首展期间展出（2024 年 11 月至 2026 年 5 月）。',
-          ja: '<a class="ac" href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> のオープニング展にて展示（2024年11月〜2026年5月）。',
+          en: 'Shown at the premiere of <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> from November 2024 - May 2026.',
+          es: 'Exhibido en el estreno de <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de noviembre de 2024 a mayo de 2026.',
+          fr: 'Présenté lors de l’inauguration d’<a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, de novembre 2024 à mai 2026.',
+          ru: 'Показано на открытии <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a>, с ноября 2024 по май 2026 года.',
+          de: 'Gezeigt bei der Premiere von <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> von November 2024 bis Mai 2026.',
+          ar: 'عُرض في افتتاح <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> من نوفمبر 2024 إلى مايو 2026.',
+          zh: '于 <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> 首展期间展出（2024 年 11 月至 2026 年 5 月）。',
+          ja: '<a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> のオープニング展にて展示（2024年11月〜2026年5月）。',
         };
         let lang = "en";
         try {
@@ -980,10 +975,8 @@
           let cancelled = false,
             next = 0,
             clock = performance.now(),
-            resolveDone,
             resolveTyped,
             wordWait = 0;
-          const done = new Promise((r) => (resolveDone = r)); // every character has landed
           const typed = new Promise((r) => (resolveTyped = r)); // every character has appeared (may still be scrambling)
           for (const c of chars)
             c.family = FAMILIES[base(c.target)]
@@ -996,10 +989,9 @@
               wordWait = 0;
               const c = chars[next++];
               c.el.classList.add("on");
-              if (SCRAMBLE && !isSpace(c.target) && !c.word) {
+              if (!isSpace(c.target) && !c.word) {
                 c.phase = 1;
                 c.t0 = now;
-                c.start = now;
                 setCaps(c, profile);
                 c.el.textContent = pick(c.pool || ALL);
               } else {
@@ -1023,19 +1015,11 @@
                 c.el.textContent = ch;
                 if (ch === c.target) {
                   c.phase = 3;
-                  if (!c.solvedOnce) {
-                    c.solvedOnce = true;
-                    c.solveMs = now - c.start;
-                    (window.solveTimes = window.solveTimes || []).push({
-                      ms: c.solveMs,
-                      title: profile === TITLE_SOLVE,
-                    });
-                  } else window.rerolls = (window.rerolls || 0) + 1;
+                  c.solvedOnce = true;
                 }
               } else if (
                 reroll > 0 &&
                 c.phase === 3 &&
-                SCRAMBLE &&
                 !isSpace(c.target) &&
                 !c.word &&
                 Math.random() < reroll
@@ -1043,7 +1027,6 @@
                 // a settled character occasionally scrambles again and re-solves (fresh random solve time)
                 c.phase = 1;
                 c.t0 = now;
-                c.start = now;
                 setCaps(c, profile);
                 c.el.textContent = pick(ALL, c.target);
               }
@@ -1066,15 +1049,11 @@
               }
               if (!ran) busy = true;
             }
-            // "done" = every character has landed at least once (re-scrambles may already be under way by then)
-            if (!landed && next >= chars.length && chars.every((c) => c.solvedOnce || isSpace(c.target) || !SCRAMBLE)) {
-              landed = true;
-              resolveDone();
-            }
-            if (!landed || reroll > 0) requestAnimationFrame(frame); // keep running so characters can re-randomize
+            // every character has landed at least once: stop (the title keeps running so it can re-randomize)
+            if (!landed && next >= chars.length && chars.every((c) => c.solvedOnce || isSpace(c.target))) landed = true;
+            if (!landed || reroll > 0) requestAnimationFrame(frame);
           })(clock);
           return {
-            done,
             typed,
             cancel() {
               cancelled = true;
@@ -1309,40 +1288,30 @@
           freeze(titleChars);
           freeze(statementChars);
           freeze(thanksChars);
-          window.titleGlyphs = { count: ALL.length, families: Object.keys(FAMILIES).length };
           titleEl.classList.remove("typing");
           // each block starts as soon as the one above has finished TYPING (its letters may still be scrambling)
-          const title = (titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE)); // only the title keeps re-randomizing
-          title.done.then(() => {
-            window.titleDone = performance.now();
-            titleEl.classList.add("ready");
-          });
-          title.typed.then(() => {
-            window.titleTyped = performance.now();
-            const statement = run(statementChars, TEXT_STEP_MS);
-            statement.typed.then(() => {
+          titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE); // only the title keeps re-randomizing
+          titleRun.typed
+            .then(() => run(statementChars, TEXT_STEP_MS).typed)
+            .then(() => {
               window.statementDone = performance.now(); // lets the credit start
               swapStatement(); // in case the language was switched while it was still typing
               // special thanks types next: once the section credit has typed (or straight away if no section is showing)
-              (function waitForCredit() {
-                if (!window.creditActive || window.creditTyped) {
-                  run(thanksChars, TEXT_STEP_MS).typed.then(() => {
-                    window.thanksTyped = performance.now();
-                    swapThanks();
-                  });
-                } else setTimeout(waitForCredit, 50);
-              })();
+              waitForCredit(() =>
+                run(thanksChars, TEXT_STEP_MS).typed.then(() => {
+                  window.thanksTyped = performance.now();
+                  swapThanks();
+                }),
+              );
             });
-            statement.done.then(() => {
-              window.statementLanded = performance.now();
-            });
-          });
         });
       })();
     </script>
     <script type="module">
       import * as THREE from "three";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import { createRectFX, FX, fxMix, fxLevel } from "./rectangles-shader.js";
+      import { createWireFX, WIRE } from "./wire-shader.js";
       const $ = (id) => document.getElementById(id);
 
       // ================= setup (feet -> meters) =================
@@ -1384,19 +1353,11 @@
       // so scrolling moves straight in/out along the view line. Right-drag panning moves the center, within a range
       // that grows as you zoom in (none at all when fully zoomed out).
       // With these angles and radii the camera can never reach below the floor or behind the wall.
-      // orbit center shifted right (toward +X, as seen facing the wall) by 25% of the wall width,
-      // so the wall + floor sit left of center on screen
-      const CENTER_SHIFT = 0; // orbit around the middle of the wall; left/right placement on screen is done by frameView()
-      const ORBIT_CENTER = new THREE.Vector3(CENTER_SHIFT, 1.8, 1.6);
-      const HOME_POS = new THREE.Vector3(-5.44 + CENTER_SHIFT, 3.53, 10.24); // viewed from the left side (mirror of the old Home)
-      // pulled 3 ft closer along the same line of sight (34 ft -> 31 ft from the orbit center)
-      {
-        const d = HOME_POS.distanceTo(ORBIT_CENTER);
-        HOME_POS.sub(ORBIT_CENTER)
-          .setLength(d - 3 * FT)
-          .add(ORBIT_CENTER);
-      }
-      SOFT.dist[1] = HOME_POS.distanceTo(ORBIT_CENTER); // zoom-out limit = the Home view's distance
+      // orbit around the middle of the wall; left/right placement on screen is done by frameView()
+      const ORBIT_CENTER = new THREE.Vector3(0, 1.8, 1.6);
+      // Home (the starting view, and the H key): straight on, a little above eye level, 23 ft out, panned slightly left
+      const HOME = { pos: [-0.923, 2.536, 8.544], target: [-0.485, 1.414, 1.632] };
+      SOFT.dist[1] = 31 * FT; // zoom-out limit
       ctl.enablePan = true;
       // left drag = orbit, wheel / middle drag = zoom, right drag = pan (range limited by zoom, see panLimit)
       ctl.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
@@ -1473,7 +1434,7 @@
       }
       // ---- pan range grows with zoom ----
       // How far the view center may be panned away from the orbit center = the projection width x how zoomed IN
-      // the camera is: 0 at the zoom-out limit (Home distance, no panning), the full projection width at the
+      // the camera is: 0 at the zoom-out limit (31 ft, no panning), the full projection width at the
       // zoom-in limit (6 ft) -> the center can then travel from one edge of the projection to the other.
       // Zooming back out pulls the center smoothly back in. It also never leaves the projected wall/floor area.
       const PAN_SCALE = 0.75; // the pan range is scaled down to 75% of (projection width x zoom-in)
@@ -1496,21 +1457,13 @@
           ctl.target.add(_panFix);
           cam.position.add(_panFix);
         } // slide camera with it: no rotation
-        window.panState = {
-          zoomIn: +zoomedIn().toFixed(3),
-          range: +range.toFixed(3),
-          offset: +ctl.target.distanceTo(ORBIT_CENTER).toFixed(3),
-        };
       }
-      const VIEWS = { home: [HOME_POS.toArray(), ORBIT_CENTER.toArray()] }; // Home = the farthest zoom-out
-      const setView = (k) => {
-        cam.position.set(...VIEWS[k][0]);
-        ctl.target.set(...VIEWS[k][1]);
+      const goHome = () => {
+        cam.position.set(...HOME.pos);
+        ctl.target.set(...HOME.target);
         ctl.update();
       };
-      setView("home");
-      window.setView = setView;
-      // ================= content: one 1920x2400 video (top half -> wall, bottom half -> floor) =================
+      goHome();
 
       // ================= surfaces: constant (unlit) material showing the video's own pixels =================
       // top half of the 1920x2400 frame on the wall, bottom half on the floor; no lights, tone mapping or fog touch it
@@ -1529,165 +1482,7 @@
       pureFloor.position.set(0, 0, IMG.d / 2);
       s.add(pureWall, pureFloor);
 
-      // ================= section 2: the "Rectangles" shader over the video =================
-      // Four audio-placed rectangles, XOR'd, with an RGB frame delay and a short trail, laid over the video with a
-      // DIFFERENCE blend (as the TouchDesigner composite did). All of it runs in GLSL; the only value from outside is the
-      // audio level (RMS), read from a precomputed 60 Hz envelope of the soundtrack from 3:36 to 6:20 (the section plus
-      // its fade-out), so it works muted too.
-      // Passes (ping-ponged render targets): state 5x1 (lag/trigger/held values) -> mask (rects, 3-frame history) -> out.
-      const FX = { from: 216, to: 360, fade: 0.5, fadeOut: 20, rmsScale: 0.5 }; // fades in over 0.5 s at 3:36, out from 6:00 to 6:20
-      const FX_RMS = Uint8Array.from(
-        atob(
-          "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",
-        ),
-        (c) => c.charCodeAt(0),
-      ); // 60 values/s from FX.from, 0-255 = 0-0.5 RMS
-      const FX_VS = `out vec2 vUV; void main(){ vUV = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-      const FX_COMMON = `in vec2 vUV; out highp vec4 fragColor;
-        uint pcg(uint v){ uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
-        float u01(uint h){ return float(h) / 4294967295.0; }
-        float rnd(uint a, uint b){ return u01(pcg(a ^ pcg(b * 7919u + 1u))) * 2.0 - 1.0; }
-        float gnoise(float x, uint seed){
-          float i = floor(x), f = x - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-          return mix(rnd(uint(int(i) + 1000000), seed) * f, rnd(uint(int(i) + 1000001), seed) * (f - 1.0), u);
-        }
-        float smoothN(float t, float period, uint seed, float ex, float amp){   // like TD's "sparse" noise CHOP
-          float n = clamp(gnoise(t / (period * 0.9), seed) * 1.94, -1.0, 1.0);
-          return sign(n) * pow(abs(n), ex) * amp;
-        }`;
-      // 1) lag (instant up, 0.7 s fall) -> x3 -0.25 -> on when > 0 -> on each off->on edge, new held random values
-      const FX_STATE =
-        FX_COMMON +
-        `
-        uniform sampler2D uPrev; uniform float uLevel, uDt;
-        void main(){
-          int k = int(gl_FragCoord.x);
-          vec4 st = texelFetch(uPrev, ivec2(4, 0), 0), prev = texelFetch(uPrev, ivec2(k, 0), 0);
-          float lag = uLevel >= st.x ? uLevel : uLevel + (st.x - uLevel) * pow(0.1, uDt / 0.7);
-          float trig = (lag * 3.0 - 0.25) > 0.0 ? 1.0 : 0.0;
-          bool fire = (trig > 0.5 && st.y < 0.5) || st.w < 0.5;
-          float count = mod(st.z + (fire ? 1.0 : 0.0), 1024.0);
-          vec4 o = prev;
-          uint c = uint(count);
-          if (k == 4) o = vec4(lag, trig, count, 1.0);
-          else if (fire) {   // (tx, ty, sx, sy); the four 0 slots are the live sparse noises (mask pass)
-            if (k == 0)      o = vec4(rnd(c, 3u) * 0.5,  rnd(c, 4u),        0.0,         rnd(c, 2u) * 3.0);
-            else if (k == 1) o = vec4(rnd(c, 7u),        rnd(c, 8u),        rnd(c, 5u),  0.0);
-            else if (k == 2) o = vec4(0.0,               rnd(c, 12u) * 0.5, rnd(c, 9u),  rnd(c, 10u));
-            else             o = vec4(rnd(c, 16u) * 0.5, 0.0,               rnd(c, 14u), rnd(c, 15u));
-          }
-          fragColor = o;
-        }`;
-      // 2) the four rectangles, XOR'd (2x2 supersampled); r = now, g = 1 frame ago, b = 2 frames ago
-      const FX_MASK =
-        FX_COMMON +
-        `
-        uniform sampler2D uPrev, uState; uniform float uTime; uniform vec2 uPx;
-        vec4 R[4];
-        float rectMask(vec2 uv, vec4 r){
-          vec2 h = vec2(0.25 * abs(r.z), 0.25 * (480.0 / 270.0) * abs(r.w));
-          vec2 d = abs(uv - (vec2(0.5) + r.xy));
-          return (d.x <= h.x && d.y <= h.y) ? 1.0 : 0.0;
-        }
-        float xorMask(vec2 uv){
-          float m = abs(rectMask(uv, R[0]) - rectMask(uv, R[1]));
-          m = abs(m - rectMask(uv, R[2]));
-          return abs(rectMask(uv, R[3]) - m);
-        }
-        void main(){
-          for (int k = 0; k < 4; k++) R[k] = texelFetch(uState, ivec2(k, 0), 0);
-          float t = uTime;   // the sparse noises run continuously: the steady drift
-          R[0].z = smoothN(t, 10.0, 1u, 1.0, 1.0);
-          R[1].w = smoothN(t, 10.0, 6u, 1.0, 1.0);
-          float h = (smoothN(t, 3.0, 11u, 1.0, 1.0) + 0.5 * smoothN(2.0 * t + 17.3, 3.0, 12u, 1.0, 1.0)) / 1.3;
-          R[2].x = sign(h) * pow(abs(h), 0.5) * 0.5;
-          R[3].y = smoothN(t, 3.0, 17u, 0.5, 0.5);
-          float m = 0.0;
-          for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) m += xorMask(vUV + (vec2(i, j) - 0.5) * 0.5 * uPx);
-          vec4 prev = texture(uPrev, vUV);
-          fragColor = vec4(m * 0.25, prev.r, prev.g, 1.0);
-        }`;
-      // 3) RGB delay (R = 2 frames ago, G = 1, B = now) + 32.6% of the last output (trail)
-      const FX_OUT = `in vec2 vUV; out highp vec4 fragColor; uniform sampler2D uMask, uPrev;
-        void main(){ vec4 s = texture(uMask, vUV), p = texture(uPrev, vUV); fragColor = vec4(mix(s.bgr, p.rgb, 0.326), 1.0); }`;
-      function createRectFX(renderer, W, H) {
-        const camO = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
-          quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)),
-          scene = new THREE.Scene();
-        quad.frustumCulled = false;
-        scene.add(quad);
-        const rt = (w, h, type, filter) =>
-          new THREE.WebGLRenderTarget(w, h, {
-            type,
-            minFilter: filter,
-            magFilter: filter,
-            depthBuffer: false,
-            generateMipmaps: false,
-          });
-        const pair = (...a) => [rt(...a), rt(...a)];
-        const state = pair(5, 1, THREE.HalfFloatType, THREE.NearestFilter),
-          mask = pair(W, H, THREE.UnsignedByteType, THREE.LinearFilter),
-          out = pair(W, H, THREE.UnsignedByteType, THREE.LinearFilter);
-        const mat = (fs, uniforms) =>
-          new THREE.ShaderMaterial({
-            glslVersion: THREE.GLSL3,
-            vertexShader: FX_VS,
-            fragmentShader: fs,
-            uniforms,
-            depthTest: false,
-            depthWrite: false,
-          });
-        const mState = mat(FX_STATE, { uPrev: { value: null }, uLevel: { value: 0 }, uDt: { value: 0 } }),
-          mMask = mat(FX_MASK, {
-            uPrev: { value: null },
-            uState: { value: null },
-            uTime: { value: 0 },
-            uPx: { value: new THREE.Vector2(1 / W, 1 / H) },
-          }),
-          mOut = mat(FX_OUT, { uMask: { value: null }, uPrev: { value: null } });
-        const showMat = mat(
-          `in vec2 vUV; out highp vec4 fragColor; uniform sampler2D uTex; uniform float uMix; void main(){ fragColor = vec4(texture(uTex, vUV).rgb * uMix, 1.0); }`,
-          { uTex: { value: null }, uMix: { value: 0 } },
-        );
-        const pass = (m, target) => {
-          quad.material = m;
-          renderer.setRenderTarget(target);
-          renderer.render(scene, camO);
-        };
-        return {
-          texture: out[0].texture, // the latest output (updated in step)
-          step(level, dt, time) {
-            const prevRT = renderer.getRenderTarget();
-            mState.uniforms.uPrev.value = state[0].texture;
-            mState.uniforms.uLevel.value = level;
-            mState.uniforms.uDt.value = dt;
-            pass(mState, state[1]);
-            mMask.uniforms.uPrev.value = mask[0].texture;
-            mMask.uniforms.uState.value = state[1].texture;
-            mMask.uniforms.uTime.value = time;
-            pass(mMask, mask[1]);
-            mOut.uniforms.uMask.value = mask[1].texture;
-            mOut.uniforms.uPrev.value = out[0].texture;
-            pass(mOut, out[1]);
-            renderer.setRenderTarget(prevRT);
-            state.reverse();
-            mask.reverse();
-            out.reverse();
-            this.texture = out[0].texture;
-          },
-          // draw the output to the renderer's own canvas, scaled by mix (phone overlay)
-          show(mix) {
-            showMat.uniforms.uTex.value = out[0].texture;
-            showMat.uniforms.uMix.value = mix;
-            pass(showMat, null);
-          },
-        };
-      }
-      // section 2 fade in/out, and the audio level at video time t
-      const fxMix = (t) =>
-        Math.min(1, Math.max(0, (t - FX.from) / FX.fade), Math.max(0, (FX.to + FX.fadeOut - t) / FX.fadeOut));
-      const fxLevel = (t) =>
-        (FX_RMS[Math.min(FX_RMS.length - 1, Math.max(0, Math.floor((t - FX.from) * 60)))] / 255) * FX.rmsScale;
+      // ================= section 2: the Rectangles shader over the video (rectangles-shader.js) =================
       let fx = null,
         fxR = null,
         fxLastT = -1;
@@ -1707,12 +1502,133 @@
         fxUniforms.uFXMix.value = mix;
         return mix;
       }
-      // 3D view: the wall/floor material blends the effect over the video (difference, in display values)
+      // ================= section 4: the wire lines, masked to the three paintings (wire-shader.js) =================
+      // They run on their own clock (advancing while the video plays), not the playhead. A switch is on while the
+      // playhead is between 7:58 and 8 s (16 echoes x 0.5 s) before the end; echo k shows if the switch was on
+      // k x 0.5 s ago, so the line networks come in, and die off, one per half second.
+      const wireOff = () => (vid && isFinite(vid.duration) ? vid.duration : 783.15) - (WIRE.echoes - 1) * WIRE.delay;
+      // the switch: on while the playhead is in section 4 (7:58 until 8 s before the end)
+      const wireSwitch = (t) => t >= WIRE.from && t < wireOff();
+      let wire = null,
+        wireClock = 0, // the wire's own time (s)
+        wireLastNow = performance.now();
+      const wireHist = []; // [clock time, switch on?] each frame, for the last ~9 s
+      const wireVis = new Array(WIRE.echoes).fill(0);
+      const wireUniforms = { uWire: { value: null }, uWireOn: { value: 0 } };
+
+      // ================= section 4, first half (desktop only): the fluid shader instead of the starfield =================
+      // Fluid_Room1 (fluid-shader.js) fades in over the video from 7:40 to 8:00, replaces it until halfway through section 4, then
+      // crossfades into the starfield over 30 s. It runs inside this page's WebGL context, on its own clock (advancing
+      // while the video plays), only while it is showing, and starts fresh each time it comes back.
+      const FLUID = { from: 460, fadeIn: 20, fadeOut: 30 }; // fades in from 7:40 to 8:00
+      // halfway through section 4 (which starts at 7:58), where it starts fading into the starfield
+      const fluidHalf = () => WIRE.from + ((vid && isFinite(vid.duration) ? vid.duration : 783.15) - WIRE.from) / 2;
+      const fluidMix = (t) =>
+        Math.min(1, Math.max(0, (t - FLUID.from) / FLUID.fadeIn), Math.max(0, 1 - (t - fluidHalf()) / FLUID.fadeOut));
+      const fluidUniforms = { uFluid: { value: null }, uFluidMix: { value: 0 } };
+      let fluid = null,
+        fluidRT = null,
+        fluidFB = null,
+        fluidAcc = 0,
+        fluidLastNow = performance.now(),
+        fluidWasOn = false;
+      if (!MOBILE) {
+        fluidRT = new THREE.WebGLRenderTarget(1280, 1600, { depthBuffer: false });
+        r.initRenderTarget(fluidRT);
+        fluidFB = r.properties.get(fluidRT).__webglFramebuffer;
+        fluidUniforms.uFluid.value = fluidRT.texture;
+        import("./fluid-shader.js")
+          .then(({ createFluid }) => {
+            fluid = createFluid(r.getContext());
+            r.resetState();
+          })
+          .catch((e) => console.error("fluid shader:", e));
+      }
+      // each frame: work out the mix; while it shows, run 60 steps a second (at the video's speed) and draw the frame
+      function fluidTick() {
+        const now = performance.now(),
+          dtReal = Math.min(0.1, (now - fluidLastNow) / 1000);
+        fluidLastNow = now;
+        const mix = vid && fluid ? fluidMix(vid.currentTime) : 0;
+        fluidUniforms.uFluidMix.value = mix;
+        if (mix <= 0) {
+          fluidWasOn = false;
+          return;
+        }
+        if (!fluidWasOn) {
+          fluid.reset(); // coming back into the section: start fresh
+          fluidAcc = 0;
+          fluidWasOn = true;
+        }
+        if (!vid.paused) fluidAcc = Math.min(fluidAcc + dtReal * vid.playbackRate, 3 / 60);
+        // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
+        const lines = wireVelOn ? r.properties.get(wire.velocityTarget.texture).__webglTexture : null;
+        while (fluidAcc >= 1 / 60) {
+          fluidAcc -= 1 / 60;
+          const p = fluidPointer;
+          fluid.step(p.down ? { x: p.x, y: p.y, px: p.px, py: p.py } : null, lines);
+          p.px = p.x;
+          p.py = p.y;
+        }
+        fluid.render(fluidFB, 1280, 1600);
+        r.resetState(); // the fluid drives WebGL directly: let three.js rebuild its state cache
+      }
+
+      // Drawing into the fluid: while it shows, a left-drag that starts ON the projection (wall or floor) emits particles
+      // and pushes the fluid at the exact point under the pointer (a ray from the camera onto the wall / floor gives the
+      // video-frame point) instead of orbiting; a drag that starts off the projection orbits as usual.
+      const fluidPointer = { down: false, x: 0, y: 0, px: 0, py: 0 };
+      const _ray = new THREE.Raycaster(),
+        _ndc = new THREE.Vector2();
+      function projectionPoint(e) {
+        // the frame point (1920 x 2400 px, y up) under the pointer, or null if it isn't over the projection
+        const rect = r.domElement.getBoundingClientRect();
+        _ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        _ray.setFromCamera(_ndc, cam);
+        const hit = _ray.intersectObjects([pureWall, pureFloor], false)[0];
+        return hit && hit.uv ? [hit.uv.x * 1920, hit.uv.y * 2400] : null;
+      }
+      if (!MOBILE) {
+        r.domElement.addEventListener(
+          "pointerdown",
+          (e) => {
+            if (!fluid || fluidUniforms.uFluidMix.value <= 0) return;
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            const pt = projectionPoint(e);
+            if (!pt) return;
+            ctl.enabled = false; // this drag draws instead of orbiting (runs before OrbitControls' own handler)
+            fluidPointer.down = true;
+            [fluidPointer.x, fluidPointer.y] = pt;
+            [fluidPointer.px, fluidPointer.py] = pt;
+          },
+          true,
+        );
+        r.domElement.addEventListener("pointermove", (e) => {
+          if (!fluidPointer.down) return;
+          const pt = projectionPoint(e);
+          if (pt) [fluidPointer.x, fluidPointer.y] = pt;
+        });
+        const fluidUp = () => {
+          if (!fluidPointer.down) return;
+          fluidPointer.down = false;
+          ctl.enabled = true;
+        };
+        addEventListener("pointerup", fluidUp);
+        addEventListener("pointercancel", fluidUp);
+      }
+
+      // 3D view: the wall/floor material blends the effects over the video, in display values:
+      // section 2 = difference (rectangles), section 4 = the fluid replacing the video, then add (wire lines in the
+      // paintings) on top
       constantMat.onBeforeCompile = (sh) => {
         sh.uniforms.uFX = fxUniforms.uFX;
         sh.uniforms.uFXMix = fxUniforms.uFXMix;
+        sh.uniforms.uWire = wireUniforms.uWire;
+        sh.uniforms.uWireOn = wireUniforms.uWireOn;
+        sh.uniforms.uFluid = fluidUniforms.uFluid;
+        sh.uniforms.uFluidMix = fluidUniforms.uFluidMix;
         sh.fragmentShader =
-          "uniform sampler2D uFX;\nuniform float uFXMix;\n" +
+          "uniform sampler2D uFX, uWire, uFluid;\nuniform float uFXMix, uWireOn, uFluidMix;\n" +
           sh.fragmentShader.replace(
             "#include <map_fragment>",
             `#include <map_fragment>
@@ -1722,12 +1638,54 @@
               v = abs(v - texture2D(uFX, vMapUv).rgb * uFXMix);
               diffuseColor.rgb = pow(v, vec3(2.2));
             }
+            if (uFluidMix > 0.0) {
+              vec3 v = pow(max(diffuseColor.rgb, 0.0), vec3(1.0 / 2.2));
+              v = mix(v, texture2D(uFluid, vMapUv).rgb, uFluidMix);
+              diffuseColor.rgb = pow(v, vec3(2.2));
+            }
+            if (uWireOn > 0.0) {
+              vec3 v = pow(max(diffuseColor.rgb, 0.0), vec3(1.0 / 2.2));
+              v = min(v + texture2D(uWire, vMapUv).rgb, 1.0);
+              diffuseColor.rgb = pow(v, vec3(2.2));
+            }
             #endif`,
           );
       };
       if (!MOBILE) {
         fx = createRectFX(r, 1280, 1600);
         fxUniforms.uFX.value = fx.texture;
+        wire = createWireFX(r, 1280, 1600, 4, [480, 600]); // + the lines' velocity, at the fluid's grid size
+        wireUniforms.uWire.value = wire.texture;
+      }
+      // section 4, each frame: advance the wire's clock while the video plays, record the switch, work out which
+      // echoes are showing, and draw the lines if any are; returns whether anything is showing
+      let wireVelOn = false;
+      function wireTick() {
+        const now = performance.now(),
+          dtReal = Math.min(0.1, (now - wireLastNow) / 1000);
+        wireLastNow = now;
+        if (!vid || !wire) return false;
+        if (!vid.paused) wireClock += dtReal * vid.playbackRate;
+        const sw = wireSwitch(vid.currentTime);
+        if (!wireHist.length || wireHist[wireHist.length - 1][0] !== wireClock || wireHist[wireHist.length - 1][1] !== sw)
+          wireHist.push([wireClock, sw]);
+        const keep = wireClock - (WIRE.echoes + 1) * WIRE.delay;
+        while (wireHist.length > 2 && wireHist[1][0] <= keep) wireHist.shift();
+        // echo k shows if the switch was on at clock time (now - k x 0.5 s): the last record at or before then
+        let any = false,
+          j = wireHist.length - 1;
+        for (let k = 0; k < WIRE.echoes; k++) {
+          const at = wireClock - k * WIRE.delay;
+          while (j > 0 && wireHist[j][0] > at) j--;
+          wireVis[k] = wireHist[j][0] <= at && wireHist[j][1] ? 1 : 0;
+          any = any || wireVis[k] > 0;
+        }
+        wireUniforms.uWireOn.value = any ? 1 : 0;
+        if (any) wire.render(wireClock, wireVis);
+        // the lines' velocity, for the fluid (3D view, while the fluid shows)
+        wireVelOn = any && !!wire.velocityTarget && fluidUniforms.uFluidMix.value > 0;
+        if (wireVelOn) wire.renderVelocity();
+        return any;
       }
 
       let vid = null,
@@ -1777,10 +1735,9 @@
       // The video arrives as an encrypted HLS stream: the playlist links the AES-128 key (a signed link that expires
       // after a few minutes) and the encrypted .tkv chunks. hls.js fetches + decrypts them (Chrome, Firefox, Edge, Safari
       // on Mac); browsers without Media Source (older iPhones) play the same stream natively.
-      let hls = null;
       function attachStream(v, url) {
         if (window.Hls && Hls.isSupported()) {
-          hls = new Hls({ enableWorker: true, maxBufferLength: 30 });
+          const hls = new Hls({ enableWorker: true, maxBufferLength: 30 });
           hls.loadSource(url);
           hls.attachMedia(v);
           hls.on(Hls.Events.ERROR, (e, d) => {
@@ -1796,7 +1753,6 @@
             hls.startLoad(at);
           });
         } else if (v.canPlayType("application/vnd.apple.mpegurl")) v.src = url;
-        else window.videoReady = { error: "no HLS support" };
       }
       function playVideo(url) {
         vid = document.createElement("video");
@@ -1825,6 +1781,7 @@
           fxR.setPixelRatio(1);
           fxR.setSize(640, 800, false);
           fx = createRectFX(fxR, 640, 800);
+          wire = createWireFX(fxR, 640, 800, 0); // section 4 draws straight onto the same overlay canvas
         }
         vid.volume = +$("vol").value;
         for (const ev of ["play", "pause", "volumechange"])
@@ -1832,12 +1789,6 @@
             refreshIcons();
             showBar();
           });
-        vid.addEventListener("loadedmetadata", () => {
-          window.videoReady = { w: vid.videoWidth, h: vid.videoHeight, duration: vid.duration };
-        });
-        vid.addEventListener("error", () => {
-          window.videoReady = { error: true };
-        });
         // try with sound; browsers may block that until the first click/keypress -> start muted, unmute then
         if (userMuted) vid.muted = true;
         vid.play().catch(() => {
@@ -2164,12 +2115,6 @@
           });
         } else creditBuilt = -1;
       });
-      window.creditState = () => ({
-        section: creditIdx + 1,
-        typed: creditChars.filter((c) => c.el.classList.contains("on")).length,
-        landed: creditChars.filter((c) => c.phase === 3).length,
-        of: creditChars.length,
-      });
 
       function drawTimeline() {
         if (!vid || !isFinite(vid.duration)) return;
@@ -2191,7 +2136,7 @@
           e.preventDefault();
           togglePlay();
         } else if (k === "m") toggleMute();
-        else if (k === "h") setView("home");
+        else if (k === "h") goHome();
         else if (k === "arrowleft" && vid) {
           vid.currentTime = Math.max(0, vid.currentTime - 5);
         } else if (k === "arrowright" && vid) {
@@ -2227,26 +2172,15 @@
       const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
       playVideo(LOCAL ? "/hls/stream.m3u8" : "https://asr-stream.sppank.workers.dev/stream.m3u8");
       showBar();
-      window.dbg = {
-        IMG,
-        cam,
-        ctl,
-        get vid() {
-          return vid;
-        },
-      };
 
       // Responsive framing: a horizontal lens shift that slides the projection left as the window gets wider
       // (making room for the title on the right) and centers it in narrow / portrait windows.
       // The camera angle and orbit don't change, only where the image sits in the frame.
-      // aspect where the left shift starts / maxes out, max shift (fraction of width), aspect below which the title moves to the top,
-      // and how far the projection drops (fraction of height) to make room for it there
-      const FRAME = { narrow: 1.1, wide: 2.1, maxShift: 0.2, titleTopBelow: 1.45, dropWhenNarrow: 0.07 };
-      const BASE_FOV = 45,
-        BASE_ASPECT = 1.5;
+      // aspect where the left shift starts / maxes out, and the max shift (fraction of width)
+      const FRAME = { narrow: 1.1, wide: 2.1, maxShift: 0.2 };
+      const BASE_FOV = 45;
       // Text block: always overlays the 3D view, no jumps. Its center slides with the window WIDTH:
       //   <= 1080 px wide: centered on screen;  >= 1920 px: centered in the right-most fifth (90% across);  linear in between.
-      // The text box width comes from the slider (text rewraps to it); it only narrows if the window is too small.
       //   but it never goes further right than 80% across (reached at ~1710 px wide), and holds there on wider windows.
       const TEXT = {
         w0: 1080,
@@ -2256,9 +2190,6 @@
         x1: 0.9,
         x2: 0.9,
         maxFrac: 0.8,
-        maxCol: 460,
-        colFrac: 0.3,
-        minCol: 300,
         screen: 24,
       }; // screen = gap kept between the panel and the window edge
       // text box width (the text column inside the fixed 32px padding) follows the window width on a straight line:
@@ -2268,10 +2199,6 @@
       const BOX = { w1: 1720, b1: 480, w2: 3440, b2: 760, min: 600 };
       const boxWidthFor = (W) =>
         THREE.MathUtils.clamp(BOX.b1 + ((BOX.b2 - BOX.b1) / (BOX.w2 - BOX.w1)) * (W - BOX.w1), BOX.min, BOX.b2);
-      try {
-        localStorage.removeItem("textBoxWidth");
-      } catch (e) {} // the old slider's saved value is no longer used
-      const titleLayout = { cx: 0, colW: 0 };
       function placeText() {
         const W = innerWidth,
           clamp = THREE.MathUtils.clamp;
@@ -2288,8 +2215,6 @@
         el.style.setProperty("--cx", cx + "px");
         el.style.setProperty("--colW", colW + "px");
         el.style.setProperty("--feather", 2 * PAD_X + colW / 5 + "px"); // background fade: 2 x margin + text box width / 5
-        titleLayout.cx = Math.round(cx);
-        titleLayout.colW = Math.round(colW);
         placeTitleY();
       }
       // vertical place: centered in the window while the panel fits (with the margins), otherwise TITLE_TOP px below the
@@ -2302,8 +2227,6 @@
         const panel = h - parseFloat(getComputedStyle(el).borderBottomWidth); // the visible panel only: center that, as before
         const top = Math.max(TITLE_TOP, (innerHeight - panel) / 2);
         el.style.setProperty("--ty", top + "px");
-        titleLayout.top = Math.round(top);
-        titleLayout.h = h;
       }
       function frameView() {
         if (MOBILE) return; // phone: no 3D framing; the text and controls are laid out by CSS
@@ -2314,7 +2237,6 @@
         cam.fov = BASE_FOV;
         const t = THREE.MathUtils.smoothstep(a, FRAME.narrow, FRAME.wide);
         placeText();
-        const down = 0;
         // left shift in px; past 1920 px wide it is frozen at its 1920 value, so the projection slides right
         // 0.5 px for every px of extra width (it follows the window's center)
         const SLIDE_FROM = 1920;
@@ -2324,9 +2246,8 @@
             : FRAME.maxShift *
               THREE.MathUtils.smoothstep(SLIDE_FROM / innerHeight, FRAME.narrow, FRAME.wide) *
               SLIDE_FROM;
-        cam.setViewOffset(innerWidth, innerHeight, shiftPx, -down, innerWidth, innerHeight); // +x = content moves left, -y = content moves down
+        cam.setViewOffset(innerWidth, innerHeight, shiftPx, 0, innerWidth, innerHeight); // +x = content moves left
         placeBar(innerWidth / 2 - shiftPx);
-        window.frameInfo = { cx: titleLayout.cx, colW: titleLayout.colW };
       }
       // player controls: centered on the 3D render's center (cx, where the lens shift puts it), as wide as fits
       // between the left edge margin and the language button in the bottom-right corner
@@ -2337,9 +2258,7 @@
         const bar = $("bar");
         bar.style.left = cx - half + "px";
         bar.style.right = W - cx - half + "px";
-        window.barInfo = { renderCx: Math.round(cx), left: Math.round(cx - half), right: Math.round(cx + half) };
       }
-      window.frameView = frameView;
       frameView();
       // the title block's height changes once fonts load / the statement appears: re-frame then
       document.fonts.ready.then(frameView);
@@ -2350,12 +2269,18 @@
         requestAnimationFrame(loop);
         if (MOBILE) {
           drawTimeline();
-          updateCredit(performance.now());
-          // phone: no 3D; only the section 2 effect canvas over the flat video
-          const mix = fxTick();
+          updateCredit();
+          // phone: no 3D; only the effect canvas over the flat video
+          // (section 2: difference blend; section 4: screen, i.e. the white lines are added)
+          const mix = fxTick(),
+            wireOn = wireTick(); // keeps the wire's clock and trail going (draws onto the canvas if showing)
           if (fx) {
-            fxR.domElement.style.visibility = mix > 0 ? "visible" : "hidden";
-            if (mix > 0) fx.show(mix);
+            const c = fxR.domElement;
+            if (mix > 0) {
+              c.style.mixBlendMode = "difference";
+              fx.show(mix); // section 2 takes the canvas if both are showing
+            } else if (wireOn) c.style.mixBlendMode = "screen";
+            c.style.visibility = mix > 0 || wireOn ? "visible" : "hidden";
           }
           return;
         }
@@ -2372,8 +2297,10 @@
         panLimit();
         softLimits();
         drawTimeline();
-        updateCredit(performance.now());
+        updateCredit();
         fxTick(); // section 2 effect: one step per new video frame (blended in by the wall/floor material)
+        wireTick(); // section 4 lines (blended in by the wall/floor material)
+        fluidTick(); // section 4 first half: the fluid shader instead of the starfield
         r.render(s, cam);
       })();
     </script>

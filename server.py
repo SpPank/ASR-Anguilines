@@ -68,8 +68,6 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path.startswith('/hls/'):
             return self.serve_hls(url)
-        if url.path == '/video':
-            return self.send_error(410, 'the video is only available as a stream')
         return super().do_GET()
 
     def serve_hls(self, url):

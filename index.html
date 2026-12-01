@@ -1580,6 +1580,7 @@
         vid.loop = true;
         vid.playsInline = true;
         vid.preload = "auto";
+        vid.crossOrigin = "anonymous"; // the stream comes from another site (Cloudflare): ask for it with CORS
         vid.disablePictureInPicture = true;
         vid.setAttribute("controlslist", "nodownload noplaybackrate");
         vid.addEventListener("contextmenu", (e) => e.preventDefault()); // no "Save video as..." on the phone layout's video
@@ -1985,7 +1986,10 @@
       addEventListener("pointermove", setNear);
       addEventListener("pointerdown", setNear, true);
 
-      playVideo("/hls/stream.m3u8");
+      // the encrypted stream: from the local server.py while previewing on this computer, from the Cloudflare Worker
+      // (stream-worker/) on the live site
+      const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+      playVideo(LOCAL ? "/hls/stream.m3u8" : "https://asr-stream.sppank.workers.dev/stream.m3u8");
       showBar();
       window.dbg = {
         IMG,

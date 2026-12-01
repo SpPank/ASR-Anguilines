@@ -1,0 +1,18 @@
+name = "asr-stream"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# the encrypted .tkv chunks + playlist, deployed with the Worker (each chunk is well under the 25 MB file limit).
+# run_worker_first: every request goes through worker.js first, so the files are only reachable through its checks.
+[assets]
+directory = "../../../ART/ASR/ASR_hls"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+# sites allowed to play the stream (the live page, and the local preview for testing)
+ALLOWED_ORIGINS = "https://sppank.github.io,http://localhost:8766"
+
+# Secrets (set with `npx wrangler secret put NAME`, never written here):
+#   STREAM_KEY_HEX  the 16-byte AES key as 32 hex digits
+#   TOKEN_SECRET    random string that signs the short-lived key links

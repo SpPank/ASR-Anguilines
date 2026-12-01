@@ -1580,18 +1580,27 @@
         fluidGain = 1,
         fluidLastNow = performance.now(),
         fluidWasOn = false;
-      if (!MOBILE) {
-        fluidRT = new THREE.WebGLRenderTarget(1280, 1600, { depthBuffer: false });
-        r.initRenderTarget(fluidRT);
-        fluidFB = r.properties.get(fluidRT).__webglFramebuffer;
+      // the fluid runs in one renderer's WebGL context: the 3D view's on desktop (drawn at 1280 x 1600), the phone
+      // overlay canvas's on phones (drawn at 640 x 800, flat over the video; see playVideo)
+      let fluidR = null,
+        fluidW = 1280,
+        fluidH = 1600;
+      function setupFluid(renderer, w, h) {
+        fluidR = renderer;
+        fluidW = w;
+        fluidH = h;
+        fluidRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+        renderer.initRenderTarget(fluidRT);
+        fluidFB = renderer.properties.get(fluidRT).__webglFramebuffer;
         fluidUniforms.uFluid.value = fluidRT.texture;
         import("./fluid-shader.js")
           .then(({ createFluid }) => {
-            fluid = createFluid(r.getContext());
-            r.resetState();
+            fluid = createFluid(renderer.getContext());
+            renderer.resetState();
           })
           .catch((e) => console.error("fluid shader:", e));
       }
+      if (!MOBILE) setupFluid(r, 1280, 1600);
       // each frame: work out the mix; while it shows, run 60 steps a second (at the video's speed) and draw the frame
       function fluidTick() {
         const now = performance.now(),
@@ -1613,7 +1622,7 @@
         // window (7:40, where it starts fading in, to 10:30, where it has fully faded out: mix > 0 above)
         fluidAcc = Math.min(fluidAcc + dtReal, 3 / 60);
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
-        const lines = wireVelOn ? r.properties.get(wire.velocityTarget.texture).__webglTexture : null;
+        const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {
           fluidAcc -= 1 / 60;
           const p = fluidPointer;
@@ -1634,23 +1643,23 @@
           p.px = p.x;
           p.py = p.y;
         }
-        fluid.render(fluidFB, 1280, 1600);
-        r.resetState(); // the fluid drives WebGL directly: let three.js rebuild its state cache
+        fluid.render(fluidFB, fluidW, fluidH);
+        fluidR.resetState(); // the fluid drives WebGL directly: let three.js rebuild its state cache
       }
       // after each render: while the fluid shows, hand every new video frame (just uploaded by three.js; whether the
-      // video itself is showing or not) to the fluid, which measures its motion (optical flow) to steer the noise R/G
+      // video itself is showing or not) to the fluid, which measures its motion (optical flow) to steer the noise R/G.
+      // tex: the video texture in the fluid's renderer (the wall/floor's on desktop, the phone overlay's on phones)
       let fluidVidVersion = -1,
         fluidVidTime = 0;
-      function fluidVideoTick() {
-        const tex = constantMat.map;
+      function fluidVideoTick(tex = constantMat.map) {
         if (!fluid || !tex || fluidUniforms.uFluidMix.value <= 0) return;
         if (tex.version === fluidVidVersion) return;
-        const raw = r.properties.get(tex).__webglTexture;
+        const raw = fluidR.properties.get(tex).__webglTexture;
         if (!raw) return;
         fluidVidVersion = tex.version;
         fluid.video(raw, vid.currentTime - fluidVidTime);
         fluidVidTime = vid.currentTime;
-        r.resetState();
+        fluidR.resetState();
       }
 
       // Drawing into the fluid: while it shows, a left-drag that starts ON the projection (wall or floor) emits particles
@@ -1694,6 +1703,50 @@
         };
         addEventListener("pointerup", fluidUp);
         addEventListener("pointercancel", fluidUp);
+      }
+
+      // Phones, section 4: the same layering as the 3D view's wall/floor material, flat, in one pass onto the overlay
+      // canvas (which covers the video exactly): the video (starfield) at the bottom, the fluid over it, the wire
+      // lines over that. In display values, like the 3D view.
+      let comp2d = null,
+        vtex2d = null;
+      function setupComposite2d() {
+        vtex2d = new THREE.VideoTexture(vid);
+        vtex2d.colorSpace = THREE.NoColorSpace; // sample the video's display values as they are
+        const mat = new THREE.ShaderMaterial({
+          glslVersion: THREE.GLSL3,
+          depthTest: false,
+          depthWrite: false,
+          uniforms: {
+            uVideo: { value: vtex2d },
+            uFluid: fluidUniforms.uFluid,
+            uFluidMix: fluidUniforms.uFluidMix,
+            uFluidVid: fluidUniforms.uFluidVid,
+            uWire: wireUniforms.uWire,
+            uWireOn: wireUniforms.uWireOn,
+          },
+          vertexShader: `out vec2 vUV; void main(){ vUV = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+          fragmentShader: `in vec2 vUV; out highp vec4 fragColor;
+            uniform sampler2D uVideo, uFluid, uWire; uniform float uFluidMix, uFluidVid, uWireOn;
+            void main(){
+              vec3 v = texture(uVideo, vUV).rgb;
+              if (uFluidMix > 0.0) {
+                vec3 F = texture(uFluid, vUV).rgb * uFluidMix;
+                v = F + v * uFluidVid * (1.0 - max(F.r, max(F.g, F.b))); // the fluid over the video
+              }
+              if (uWireOn > 0.0) v = mix(v, vec3(1.0), min(texture(uWire, vUV).r, 1.0)); // the white lines over everything
+              fragColor = vec4(v, 1.0);
+            }`,
+        });
+        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+        quad.frustumCulled = false;
+        const scene = new THREE.Scene(),
+          camO = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        scene.add(quad);
+        comp2d = () => {
+          fxR.setRenderTarget(null);
+          fxR.render(scene, camO);
+        };
       }
 
       // 3D view: the wall/floor material blends the effects over the video, in display values:
@@ -1866,7 +1919,29 @@
           fxR.setPixelRatio(1);
           fxR.setSize(640, 800, false);
           fx = createRectFX(fxR, 640, 800);
-          wire = createWireFX(fxR, 640, 800, 0); // section 4 draws straight onto the same overlay canvas
+          // section 4 on phones, like the 3D view but flat: the wire lines (+ their motion, for the fluid) into a texture,
+          // the fluid sim in this canvas's WebGL context, and one pass that layers video -> fluid -> lines onto the canvas
+          wire = createWireFX(fxR, 640, 800, 4, [480, 600]);
+          wireUniforms.uWire.value = wire.texture;
+          setupFluid(fxR, 640, 800);
+          setupComposite2d();
+          // touch / mouse drawing into the fluid, as on desktop (while the fluid shows, the overlay takes the pointer)
+          const toFrame = (e) => {
+            const b = fxCanvas.getBoundingClientRect();
+            return [((e.clientX - b.left) / b.width) * 1920, (1 - (e.clientY - b.top) / b.height) * 2400];
+          };
+          fxCanvas.addEventListener("pointerdown", (e) => {
+            if (!fluid || fluidUniforms.uFluidMix.value <= 0) return;
+            fxCanvas.setPointerCapture(e.pointerId);
+            fluidPointer.down = true;
+            [fluidPointer.x, fluidPointer.y] = toFrame(e);
+            [fluidPointer.px, fluidPointer.py] = [fluidPointer.x, fluidPointer.y];
+          });
+          fxCanvas.addEventListener("pointermove", (e) => {
+            if (fluidPointer.down) [fluidPointer.x, fluidPointer.y] = toFrame(e);
+          });
+          for (const ev of ["pointerup", "pointercancel"])
+            fxCanvas.addEventListener(ev, () => (fluidPointer.down = false));
         }
         vid.volume = +$("vol").value;
         for (const ev of ["play", "pause", "volumechange"])
@@ -2355,17 +2430,27 @@
         if (MOBILE) {
           drawTimeline();
           updateCredit();
-          // phone: no 3D; only the effect canvas over the flat video
-          // (section 2: difference blend; section 4: screen, i.e. the white lines are added)
+          // phone: no 3D; only the effect canvas over the flat video.
+          // Section 2: the rectangles, difference-blended over the video by CSS. Section 4: the canvas draws the whole
+          // picture itself (video -> fluid -> wire lines, as the 3D view's material does) and covers the video.
           const mix = fxTick(),
-            wireOn = wireTick(); // keeps the wire's clock and trail going (draws onto the canvas if showing)
+            wireOn = wireTick(); // keeps the wire's clock and trail going (draws into its texture if showing)
+          fluidTick(); // 7:40 to 10:30: the fluid sim, in this canvas's WebGL context
+          const fluidOn = fluidUniforms.uFluidMix.value > 0;
           if (fx) {
             const c = fxR.domElement;
             if (mix > 0) {
               c.style.mixBlendMode = "difference";
               fx.show(mix); // section 2 takes the canvas if both are showing
-            } else if (wireOn) c.style.mixBlendMode = "screen";
-            c.style.visibility = mix > 0 || wireOn ? "visible" : "hidden";
+            } else if ((wireOn || fluidOn) && comp2d) {
+              c.style.mixBlendMode = "normal";
+              comp2d();
+              fluidVideoTick(vtex2d); // the starfield's motion, for the fluid's noise
+            }
+            c.style.visibility = mix > 0 || wireOn || fluidOn ? "visible" : "hidden";
+            // while the fluid shows, a touch on the video draws into it (and doesn't scroll the page)
+            c.style.pointerEvents = fluidOn && mix <= 0 ? "auto" : "none";
+            c.style.touchAction = fluidOn && mix <= 0 ? "none" : "auto";
           }
           return;
         }

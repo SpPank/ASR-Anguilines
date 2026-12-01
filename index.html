@@ -1564,10 +1564,10 @@
         gainPaused: 0.1,
         gainFade: 0.0033,
         // phones: tilting the phone makes the particles drift "downhill", up to tilt x frame per second at full tilt
-        tilt: 0.015,
+        tilt: 0.75,
         // phones: turning the phone (gyroscope) sweeps the particles the other way, like water sloshing in a turned
         // glass: pan (turn left/right) -> sideways, tilt up/down -> up/down; frame per second per 100 deg/s of turning
-        pan: 0.015,
+        pan: 0.75,
       };
       // Phone tilt -> the particles' drift. Reacts to CHANGES in how the phone is held: the reading is measured
       // against a baseline that slowly follows it (~3 s), so holding the phone at any angle settles back to no drift.
@@ -1585,13 +1585,19 @@
           tiltNow.y = -Math.sin(Math.max(-90, Math.min(90, e.beta)) * rad);
           if (!tiltBase.set) Object.assign(tiltBase, tiltNow, { set: true });
         });
-        // the gyroscope: rotation around the phone's own up axis (gamma rate) = panning left/right, around its
-        // left-right axis (beta rate) = tilting up/down
+        // the gyroscope: rotation around the phone's own up axis = panning / rolling left-right, around its left-right
+        // axis = tilting up/down. The standard reports those as gamma and beta; iPhones (Safari) send them shuffled,
+        // as beta (around the up axis) and alpha (around the left-right axis). Safari is the browser that asks for
+        // motion permission, which identifies it.
+        const IOS_RATES = typeof window.DeviceMotionEvent?.requestPermission === "function";
         addEventListener("devicemotion", (e) => {
           const rr = e.rotationRate;
-          if (!rr || rr.beta == null || rr.gamma == null) return;
-          turn.x += (rr.gamma - turn.x) * 0.5;
-          turn.y += (rr.beta - turn.y) * 0.5;
+          if (!rr) return;
+          const aroundUp = IOS_RATES ? rr.beta : rr.gamma,
+            aroundSide = IOS_RATES ? rr.alpha : rr.beta;
+          if (aroundUp == null || aroundSide == null) return;
+          turn.x += (aroundUp - turn.x) * 0.5;
+          turn.y += (aroundSide - turn.y) * 0.5;
         });
         // iPhones only send motion data after the visitor allows it. Safari only lets the page ask from a finished tap
         // (touchend / click; a touch STARTING, pointerdown, doesn't count), so ask on those, and keep asking on later
@@ -1627,10 +1633,11 @@
         const k = 1 - Math.exp(-dt / 3); // the baseline follows how the phone is held, over ~3 s
         tiltBase.x += (tiltNow.x - tiltBase.x) * k;
         tiltBase.y += (tiltNow.y - tiltBase.y) * k;
-        // tilt (downhill) + turning (the particles lag behind the turn: pan right -> they sweep left; tilt the top
-        // away -> they sweep down), capped at 3 frames per second
+        // tilt angle (downhill) + turning speed (gyroscope), both pulling the same way: roll/pan right -> right,
+        // tip the top down -> up / lift it -> down, as the tilt angle does; capped at 3 frames per second
         const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-        tiltDrift[0] = clamp(clamp(tiltNow.x - tiltBase.x, 1) * FLUID.tilt - (turn.x / 100) * FLUID.pan, 3);
+        // (left-right: rolling right pulls right, the same "downhill" way as the tilt angle; up/down already matched)
+        tiltDrift[0] = clamp(clamp(tiltNow.x - tiltBase.x, 1) * FLUID.tilt + (turn.x / 100) * FLUID.pan, 3);
         tiltDrift[1] = clamp(clamp(tiltNow.y - tiltBase.y, 1) * FLUID.tilt - (turn.y / 100) * FLUID.pan, 3);
         return tiltDrift;
       }

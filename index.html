@@ -1563,14 +1563,22 @@
         // there (per step at 60 steps/s: 0.0033 takes about 5 s to cover most of the way)
         gainPaused: 0.1,
         gainFade: 0.0033,
-        // phones: tilting the phone makes the particles drift "downhill", up to tilt x frame per second at full tilt
+        // phones: the phone's motion moves the NOISE texture (the flow modulator), not the particles. tilt / pan: how
+        // strongly the tilt angle / turning speed (per 100 deg/s) push it; noisePush: push -> acceleration (noise
+        // units / s^2); noiseDamp: friction (1/s), so it glides on and eases to a stop
         tilt: 0.75,
         // phones: turning the phone (gyroscope) sweeps the particles the other way, like water sloshing in a turned
         // glass: pan (turn left/right) -> sideways, tilt up/down -> up/down; frame per second per 100 deg/s of turning
         pan: 0.75,
+        noisePush: 2,
+        noiseDamp: 1,
       };
-      // Phone tilt -> the particles' drift. Reacts to CHANGES in how the phone is held: the reading is measured
-      // against a baseline that slowly follows it (~3 s), so holding the phone at any angle settles back to no drift.
+      // the noise texture's motion: a position + velocity, pushed by the phone's tilt / turning, slowed by friction
+      const noisePhys = { x: 0, y: 0, vx: 0, vy: 0 },
+        noiseShift = [0, 0];
+      // Phone tilt / turning -> the push on the noise texture. Reacts to CHANGES in how the phone is held: the reading
+      // is measured against a baseline that slowly follows it (~3 s), so holding the phone at any angle settles back
+      // to no push.
       const tiltNow = { x: 0, y: 0 },
         tiltBase = { x: 0, y: 0, set: false },
         tiltDrift = [0, 0],
@@ -1700,7 +1708,16 @@
         // simulates in real time whether the video plays or is paused, but only while the playhead is inside the fluid's
         // window (7:40, where it starts fading in, to 10:30, where it has fully faded out: mix > 0 above)
         fluidAcc = Math.min(fluidAcc + dtReal, 3 / 60);
-        const tiltNowDrift = tiltTick(); // phones: the particles drift with the phone's tilt (0 elsewhere)
+        // phones: the phone's tilt / turning push the noise texture, which glides with momentum and friction; the noise
+        // pattern moves "downhill" (it is sampled at uv - position), and the flow and particles follow its currents
+        const push = tiltTick(),
+          fr = Math.exp(-dtReal * FLUID.noiseDamp);
+        noisePhys.vx = noisePhys.vx * fr + push[0] * FLUID.noisePush * dtReal;
+        noisePhys.vy = noisePhys.vy * fr + push[1] * FLUID.noisePush * dtReal;
+        noisePhys.x -= noisePhys.vx * dtReal;
+        noisePhys.y -= noisePhys.vy * dtReal;
+        noiseShift[0] = noisePhys.x;
+        noiseShift[1] = noisePhys.y;
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {
@@ -1719,7 +1736,7 @@
             fluidBlur,
             fluidSoft,
             fluidGain,
-            tiltNowDrift,
+            noiseShift,
           );
           p.px = p.x;
           p.py = p.y;

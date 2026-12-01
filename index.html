@@ -287,15 +287,31 @@
       html.mobile canvas {
         display: none;
       }
+      /* phones: title, then the video (edge to edge), then the player controls, then the text body */
       html.mobile #vid2d {
         display: block;
-        width: 100%;
+        width: calc(100% + 40px); /* past the text block's 20px side padding: the full screen width */
+        max-width: none;
         height: auto;
+        margin: 18px -20px 0;
         background: #000;
+        pointer-events: auto;
       }
-      html.mobile #bar {
-        left: 16px;
-        right: 84px;
+      /* the controls sit in the page under the video (not floating), always shown */
+      html.mobile #bar,
+      html.mobile #bar.idle {
+        position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
+        padding: 12px 0 4px;
+        opacity: 1;
+        filter: none;
+        pointer-events: auto;
+        text-align: left;
+      }
+      html.mobile #bar > * {
+        opacity: 0.8;
       }
       #unmuteHint {
         position: fixed;
@@ -596,14 +612,15 @@
       #title.typing::after {
         opacity: 0;
       }
-      /* phones: the text is an ordinary block under the video, full width, a little smaller; room left at the bottom for the controls */
+      /* phones: the title block is an ordinary block (title, video, controls, text), full width, a little smaller;
+         room left at the bottom for the language button */
       html.mobile #title {
         position: relative;
         left: auto;
         top: auto;
         transform: none;
         width: auto;
-        padding: 22px 20px 110px;
+        padding: 22px 20px 84px;
         border-bottom: 0;
         --colW: 100%;
       }
@@ -1576,8 +1593,10 @@
         if (MOBILE) {
           vid.id = "vid2d";
           vid.setAttribute("playsinline", "");
-          document.body.insertBefore(vid, $("title"));
-        } // phone: the video itself, flat, above the text
+          // phone: title, then the video itself (flat), then the player controls, then the text body
+          $("title").querySelector(".main").after(vid);
+          vid.after($("bar"));
+        }
         vid.volume = +$("vol").value;
         for (const ev of ["play", "pause", "volumechange"])
           vid.addEventListener(ev, () => {

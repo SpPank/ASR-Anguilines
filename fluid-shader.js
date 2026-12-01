@@ -102,13 +102,17 @@ const vec2 INV = vec2(${f(1 / FW)}, ${f(1 / FH)});
           ? vec4(clamp((pos + vec2(cos(a), sin(a)) * rad * (i + 1.0) / n) / vec2(${f(VW)}, ${f(VH)}), 0.004, 0.996), 0, 0)
           : texelFetch(parts, c, 0);
       }`,
-    memory: `uniform sampler2D mem, vel, oC, near, dens, lines, vflow; uniform float dt, z, amp; ${NOISE}
+    memory: `uniform sampler2D mem, vel, oC, near, dens, lines, vflow; uniform float dt, z, amp, turb; ${NOISE}
       void main(){ ${P} WALL
         vec2 carried = texture(mem, p - dt * texture(vel, p).xy * INV).xy;
         vec3 q = noiseAt(p, z);
         const vec3 X = vec3(0.01, 0, 0), Y = vec3(0, 0.01, 0);
         const float g = ${f(S.gainRG)};
         vec2 curl = vec2(n(q + Y, g) - n(q - Y, g), n(q - X, g) - n(q + X, g)) * 50.0;
+        if (turb > 0.0) {   // turbulence: a finer, faster curl-noise layer (3x the frequency, 4x the speed) mixed in
+          vec3 q2 = vec3(q.xy * 3.0 + vec2(11.3, 7.7), q.z * 4.0);
+          curl += vec2(n(q2 + Y, g) - n(q2 - Y, g), n(q2 - X, g) - n(q2 + X, g)) * 50.0 * turb;
+        }
         vec2 slope = vec2(N(near, 1, 0).x - N(near, -1, 0).x, N(near, 0, 1).x - N(near, 0, -1).x);
         float fall = (exp(${f(S.wallPushExp)} * texture(near, p).x) - 1.0) / ${f(Math.exp(S.wallPushExp) - 1)};
         float w = fall * 2.0 * n(q + vec3(57.1, 23.9, 0), g) * step(1e-4, length(slope)) * min(texture(dens, p).x, ${f(S.densCap)});
@@ -367,7 +371,8 @@ void main(){
   // fluid settles toward semi-still).
   // shift: [x, y] where the noise texture (the R/G flow modulator and B emitter) sits, in noise units; the page moves
   // it with the phone's motion, so the noise's currents slide, and the flow and particles follow them.
-  function step(pointer, lines = null, noiseTime = null, blur = S.blur, soft = 0, gain = 1, shift = [0, 0]) {
+  // turb: turbulence, 0.. (the page raises it while the phone's motion moves the noise): adds a finer, faster swirl layer
+  function step(pointer, lines = null, noiseTime = null, blur = S.blur, soft = 0, gain = 1, shift = [0, 0], turb = 0) {
     const z = (noiseTime ?? steps / 60) * S.noiseSpeed;
     prepare();
     into(vel, 'advect', { vel: vel.a, oC }, { dt });
@@ -394,7 +399,7 @@ void main(){
     gl.disable(gl.BLEND);
     // flow memory (noise R/G), blur, steer, swirl, pressure
     into(mem, 'memory', { mem: mem.a, vel: vel.a, oC, near, dens, lines: { t: lines || noLines }, vflow },
-      { dt, z, amp: S.noiseAmp * m * gain, soft, shift });
+      { dt, z, amp: S.noiseAmp * m * gain, soft, shift, turb });
     into(mem, 'blur', { mem: mem.a, oC }, { amount: blur });
     into(vel, 'steer', { vel: vel.a, mem: mem.a, oC });
     pass('curl', curl, { vel: vel.a, oC });

@@ -1566,12 +1566,15 @@
         // phones: the phone's motion moves the NOISE texture (the flow modulator), not the particles. tilt / pan: how
         // strongly the tilt angle / turning speed (per 100 deg/s) push it; noisePush: push -> acceleration (noise
         // units / s^2); noiseDamp: friction (1/s), so it glides on and eases to a stop
-        tilt: 0.75,
+        tilt: 0.375,
         // phones: turning the phone (gyroscope) sweeps the particles the other way, like water sloshing in a turned
         // glass: pan (turn left/right) -> sideways, tilt up/down -> up/down; frame per second per 100 deg/s of turning
-        pan: 0.75,
+        pan: 0.375,
         noisePush: 2,
         noiseDamp: 1,
+        // turbulence while the noise moves: turbulence x its speed (noise units / s), up to turbMax
+        turbulence: 2,
+        turbMax: 1.5,
       };
       // the noise texture's motion: a position + velocity, pushed by the phone's tilt / turning, slowed by friction
       const noisePhys = { x: 0, y: 0, vx: 0, vy: 0 },
@@ -1718,6 +1721,8 @@
         noisePhys.y -= noisePhys.vy * dtReal;
         noiseShift[0] = noisePhys.x;
         noiseShift[1] = noisePhys.y;
+        // the faster the noise slides, the more turbulent the flow (calms as it glides to a stop)
+        const noiseTurb = Math.min(FLUID.turbMax, Math.hypot(noisePhys.vx, noisePhys.vy) * FLUID.turbulence);
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
         while (fluidAcc >= 1 / 60) {
@@ -1737,6 +1742,7 @@
             fluidSoft,
             fluidGain,
             noiseShift,
+            noiseTurb,
           );
           p.px = p.x;
           p.py = p.y;

@@ -4,12 +4,14 @@
 //                    expires after KEY_TTL seconds
 //   /key?t=...       the AES-128 key (a Worker secret): only for a valid, unexpired signed link
 //   /seg_00000.tkv   the encrypted chunks (files deployed with the Worker, reachable only through this code)
+//   /tape/...        the desktop player's version (build_tape.py): index.json, with the same kind of key link, and its
+//                    encrypted video (v_00000.tkv) and sound (a_00000.tkv) files
 //
 // Everything is answered only for requests from the allowed site(s) (ALLOWED_ORIGINS in wrangler.toml).
 // A deterrent, not DRM: the browser has to receive the key to play the video.
 
 const KEY_TTL = 300; // seconds a signed key link stays valid
-const SEG = /^\/seg_\d{5}\.tkv$/;
+const SEG = /^\/(seg_\d{5}|tape\/[va]_\d{5})\.tkv$/;
 const enc = new TextEncoder();
 
 async function sign(secret, exp) {
@@ -61,6 +63,17 @@ export default {
       );
       return new Response(text, {
         headers: { ...cors, "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" },
+      });
+    }
+
+    if (url.pathname === "/tape/index.json") {
+      const obj = await env.ASSETS.fetch(new Request(new URL("/tape/index.json", url)));
+      if (!obj.ok) return new Response("Not found", { status: 404, headers: cors });
+      const exp = Math.floor(Date.now() / 1000) + KEY_TTL;
+      const index = await obj.json();
+      index.key = `${url.origin}/key?t=${exp}.${await sign(env.TOKEN_SECRET, exp)}`;
+      return new Response(JSON.stringify(index), {
+        headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
 

@@ -29,6 +29,14 @@ The video, its encrypted chunks and the key are not in this repository. To make 
      -hls_segment_filename "ASR_hls/seg_%05d.tkv" ASR_hls/stream.m3u8
    ```
 
+3. Desktop browsers play a second version through `tape-player.js`, whose picture and sound follow any speed down to a
+   dead stop (phones, and anything without it, use the HLS stream). Build it from the full-size video into a `tape`
+   folder inside the HLS folder, with the same key (needs `pip install cryptography`):
+
+   ```
+   python build_tape.py ASR.mp4 ASR_hls/tape ASR_hls_key/stream.key
+   ```
+
 `server.py` rewrites the playlist's key link into a signed link that expires after 5 minutes, and only hands out
 the key and the chunks to requests from the page itself. It's a deterrent against casual downloading, not DRM.
 Never publish the key file.

@@ -1334,6 +1334,7 @@
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
       import { createRectFX, FX, fxMix, fxLevel } from "./rectangles-shader.js";
       import { createWireFX, WIRE } from "./wire-shader.js";
+      import { TapePlayer } from "./tape-player.js";
       const $ = (id) => document.getElementById(id);
 
       // ================= setup (feet -> meters) =================
@@ -1728,6 +1729,7 @@
           fluid.reset(); // coming back into the section: start fresh
           fluidAcc = 0;
           fluidWasOn = true;
+          if (!MOBILE) fluidPointer.down = false; // no stroke from where the mouse was last time
         }
         // simulates in real time whether the video plays or is paused, but only while the playhead is inside the fluid's
         // window (7:40, where it starts fading in, to 10:30, where it has fully faded out: mix > 0 above)
@@ -1751,6 +1753,7 @@
         );
         // the wire lines' velocity map (raw WebGL texture), which the fluid's noise R/G follows where lines are
         const lines = wireVelOn ? fluidR.properties.get(wire.velocityTarget.texture).__webglTexture : null;
+        aimFluid();
         while (fluidAcc >= 1 / 60) {
           fluidAcc -= 1 / 60;
           const p = fluidPointer;
@@ -1792,9 +1795,9 @@
         fluidR.resetState();
       }
 
-      // Drawing into the fluid: while it shows, a left-drag that starts ON the projection (wall or floor) emits particles
-      // and pushes the fluid at the exact point under the pointer (a ray from the camera onto the wall / floor gives the
-      // video-frame point) instead of orbiting; a drag that starts off the projection orbits as usual.
+      // Drawing into the fluid: while it shows, particles are emitted (and the fluid pushed) at the exact point of the
+      // projection under the mouse, always, buttons or not (a ray from the camera onto the wall / floor gives the
+      // video-frame point). Dragging orbits as usual at the same time. A finger or pen draws while it touches.
       const fluidPointer = { down: false, x: 0, y: 0, px: 0, py: 0 };
       const _ray = new THREE.Raycaster(),
         _ndc = new THREE.Vector2();
@@ -1806,33 +1809,26 @@
         const hit = _ray.intersectObjects([pureWall, pureFloor], false)[0];
         return hit && hit.uv ? [hit.uv.x * 1920, hit.uv.y * 2400] : null;
       }
+      let fluidMouse = null; // where the pointer is in the window, while it's over the 3D view or the text on top of it
       if (!MOBILE) {
-        r.domElement.addEventListener(
-          "pointerdown",
-          (e) => {
-            if (!fluid || fluidUniforms.uFluidMix.value <= 0) return;
-            if (e.pointerType === "mouse" && e.button !== 0) return;
-            const pt = projectionPoint(e);
-            if (!pt) return;
-            ctl.enabled = false; // this drag draws instead of orbiting (runs before OrbitControls' own handler)
-            fluidPointer.down = true;
-            [fluidPointer.x, fluidPointer.y] = pt;
-            [fluidPointer.px, fluidPointer.py] = pt;
-          },
-          true,
-        );
-        r.domElement.addEventListener("pointermove", (e) => {
-          if (!fluidPointer.down) return;
-          const pt = projectionPoint(e);
-          if (pt) [fluidPointer.x, fluidPointer.y] = pt;
-        });
-        const fluidUp = () => {
-          if (!fluidPointer.down) return;
-          fluidPointer.down = false;
-          ctl.enabled = true;
+        const at = (e) => {
+          const over = e.target === r.domElement || (e.target instanceof Element && e.target.closest("#title"));
+          fluidMouse = over && (e.pointerType === "mouse" || e.buttons) ? { clientX: e.clientX, clientY: e.clientY } : null;
         };
-        addEventListener("pointerup", fluidUp);
-        addEventListener("pointercancel", fluidUp);
+        for (const ev of ["pointermove", "pointerdown", "pointerup"]) addEventListener(ev, at);
+        addEventListener("pointercancel", () => (fluidMouse = null));
+        document.documentElement.addEventListener("pointerleave", () => (fluidMouse = null));
+      }
+      // each frame (the point under a still mouse moves when the camera does)
+      function aimFluid() {
+        if (MOBILE) return; // the phone overlay sets the pointer itself
+        const pt = fluidMouse && projectionPoint(fluidMouse),
+          p = fluidPointer;
+        if (pt) {
+          if (!p.down) [p.px, p.py] = pt; // just came onto the projection: no stroke from where it was before
+          [p.x, p.y] = pt;
+        }
+        p.down = !!pt;
       }
 
       // Phones, section 4: the same layering as the 3D view's wall/floor material, flat, in one pass onto the overlay
@@ -2022,16 +2018,34 @@
           });
         } else if (v.canPlayType("application/vnd.apple.mpegurl")) v.src = url;
       }
-      function playVideo(url) {
-        vid = document.createElement("video");
-        vid.loop = true;
-        vid.playsInline = true;
-        vid.preload = "auto";
-        vid.crossOrigin = "anonymous"; // the stream comes from another site (Cloudflare): ask for it with CORS
-        vid.disablePictureInPicture = true;
-        vid.setAttribute("controlslist", "nodownload noplaybackrate");
-        vid.addEventListener("contextmenu", (e) => e.preventDefault()); // no "Save video as..." on the phone layout's video
-        attachStream(vid, url);
+      // desktop: the "tape" version of the video (tape-player.js), whose sound and picture follow any speed down to a
+      // dead stop. Phones, and browsers or servers without it, play the HLS stream in an ordinary <video>.
+      let tape = null;
+      class TapeTexture extends THREE.VideoTexture {
+        constructor() {
+          super({}); // a video texture (same colour handling), but the tape hands it its frames
+        }
+        update() {}
+        show(frame) {
+          if (this.held) this.held.close();
+          this.image = this.held = frame.clone(); // the player closes its own copy
+          this.needsUpdate = true;
+        }
+      }
+      function playVideo(url, tapePlayer) {
+        tape = tapePlayer;
+        if (tape) vid = tape;
+        else {
+          vid = document.createElement("video");
+          vid.loop = true;
+          vid.playsInline = true;
+          vid.preload = "auto";
+          vid.crossOrigin = "anonymous"; // the stream comes from another site (Cloudflare): ask for it with CORS
+          vid.disablePictureInPicture = true;
+          vid.setAttribute("controlslist", "nodownload noplaybackrate");
+          vid.addEventListener("contextmenu", (e) => e.preventDefault()); // no "Save video as..." on the phone layout's video
+          attachStream(vid, url);
+        }
         if (MOBILE) {
           vid.id = "vid2d";
           vid.setAttribute("playsinline", "");
@@ -2087,7 +2101,8 @@
           vid.play().catch(() => {});
           if (!userMuted) armUnmute();
         });
-        const t = new THREE.VideoTexture(vid);
+        const t = tape ? new TapeTexture() : new THREE.VideoTexture(vid);
+        if (tape) tape.onframe = (frame) => t.show(frame);
         t.colorSpace = THREE.SRGBColorSpace;
         constantMat.map = t;
         constantMat.needsUpdate = true;
@@ -2097,7 +2112,8 @@
       // ---- controls ----
       // ---- record-player play/pause: the video (and its pitch) winds down to a stop, and winds back up ----
       // playbackRate is ramped with pitch preservation OFF, so the sound drops / rises in pitch like a vinyl record.
-      const VINYL = { stopMs: 2200, startMs: 1500, minRate: 0.0625 }; // 0.0625 = the slowest rate browsers allow
+      // minRate: the tape winds down to a dead stop; an ordinary <video> only to 0.0625, the slowest rate browsers allow
+      const VINYL = { stopMs: 2200, startMs: 1500, get minRate() { return tape ? 0 : 0.0625; } };
       const vinyl = { dir: 0, raf: 0 }; // dir: -1 winding down, +1 winding up, 0 idle
       function setPitchFree(v) {
         v.preservesPitch = false;
@@ -2466,7 +2482,15 @@
       // the encrypted stream: from the local server.py while previewing on this computer, from the Cloudflare Worker
       // (stream-worker/) on the live site
       const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
-      playVideo(LOCAL ? "/hls/stream.m3u8" : "https://asr-stream.sppank.workers.dev/stream.m3u8");
+      const STREAM = LOCAL ? "/hls/" : "https://asr-stream.sppank.workers.dev/";
+      if (MOBILE) playVideo(STREAM + "stream.m3u8", null);
+      else
+        TapePlayer.open(STREAM + "tape/")
+          .catch((e) => {
+            console.info("playing the HLS stream:", e.message);
+            return null;
+          })
+          .then((t) => playVideo(STREAM + "stream.m3u8", t));
       showBar();
 
       // Responsive framing: a horizontal lens shift that slides the projection left as the window gets wider

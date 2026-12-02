@@ -6,6 +6,8 @@
                    expires after KEY_TTL seconds
 /hls/key?t=...     the AES-128 key: only for a valid, unexpired signed link, requested by this site's own page
 /hls/seg_*.tkv     the encrypted chunks (AES-128): only for this site's own page
+/hls/tape/...      the desktop player's version (build_tape.py): index.json, with the same kind of key link, and its
+                   encrypted video (v_*.tkv) and sound (a_*.tkv) files
 
 The plain video file is NOT served anywhere. This is a deterrent, not DRM: the browser has to receive the key
 to play the video, so a determined person can still capture it (or screen-record). It stops "Save video as",
@@ -14,7 +16,7 @@ copying a file link, and download extensions that don't decrypt HLS.
 The HLS folder and the key stay where they are (outside this OneDrive web folder). Never publish the key
 file itself or put it in a repository.
 """
-import os, sys, re, time, hmac, hashlib
+import os, sys, re, time, json, hmac, hashlib
 from urllib.parse import urlparse, parse_qs
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
@@ -24,7 +26,7 @@ HLS_DIR = sys.argv[2] if len(sys.argv) > 2 else None
 KEY_FILE = sys.argv[3] if len(sys.argv) > 3 else None
 KEY_TTL = 300                     # seconds a signed key link stays valid
 SECRET = os.urandom(32)           # signs key links; new on every server start (old links stop working)
-SEG_RE = re.compile(r'^seg_\d{5}\.tkv$')
+SEG_RE = re.compile(r'^(seg_\d{5}|tape/[va]_\d{5})\.tkv$')
 
 
 def sign(exp):
@@ -82,6 +84,15 @@ class Handler(SimpleHTTPRequestHandler):
             exp = int(time.time()) + KEY_TTL
             text = text.replace('URI="key"', f'URI="key?t={exp}.{sign(exp)}"')
             return self.send_bytes(text.encode(), 'application/vnd.apple.mpegurl')
+        if name == 'tape/index.json':
+            path = os.path.join(HLS_DIR, 'tape', 'index.json')
+            if not os.path.isfile(path):
+                return self.send_error(404)
+            with open(path, encoding='utf-8') as f:
+                index = json.load(f)
+            exp = int(time.time()) + KEY_TTL
+            index['key'] = f'../key?t={exp}.{sign(exp)}'
+            return self.send_bytes(json.dumps(index).encode(), 'application/json')
         if name == 'key':
             tok = parse_qs(url.query).get('t', [''])[0]
             if not token_ok(tok):

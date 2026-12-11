@@ -492,10 +492,6 @@
       #title [dir="rtl"] {
         text-align: right;
       }
-      #title .thanks b[dir="rtl"],
-      #title .thanks .names [dir="rtl"] {
-        text-align: center;
-      }
       /* section credit under the statement, typed out as the playhead enters each section */
       #title .credit {
         width: var(--colW, 460px);
@@ -514,40 +510,13 @@
         margin-bottom: 0.25em;
         color: #fff;
       }
-      /* special thanks: smaller, under the section credit */
-      #title .thanks {
-        width: var(--colW, 460px);
-        margin: 1.1em auto 0;
-        text-align: left;
-        font-size: 14px;
-        font-weight: 300;
-        line-height: 1.5;
-        color: rgba(255, 255, 255, 0.85);
-      }
-      #title .thanks b {
-        display: block;
-        text-align: center;
-        font-weight: 600;
-        color: #fff;
-        margin-bottom: 0.35em;
-      }
-      /* names in two columns, filled top-to-bottom (4 per column) */
-      #title .thanks .names {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        grid-template-rows: repeat(4, auto);
-        grid-auto-flow: column;
-        column-gap: 1.4em;
-        text-align: center;
-      }
       /* the text itself is selectable / copyable; the padding around it still lets drags through
    to the 3D view */
       #title .main,
       #title .sub,
       #title .statement,
       #title .premiere,
-      #title .credit,
-      #title .thanks {
+      #title .credit {
         pointer-events: auto;
         user-select: text;
         -webkit-user-select: text;
@@ -654,9 +623,6 @@
       html.mobile #title .credit {
         font-size: 15.5px;
       }
-      html.mobile #title .thanks {
-        font-size: 13px;
-      }
     </style>
     <!-- hls.js: plays the encrypted HLS stream (AES-128 .tkv chunks) through Media Source, so the video can still be
      drawn onto the 3D wall and floor -->
@@ -718,15 +684,6 @@
       <div class="credit" aria-live="polite">
         <div class="head"></div>
         <div class="body"></div>
-      </div>
-      <div class="thanks">
-        <b>Special thanks:</b>
-        <div class="names">
-          <span>Danza Azteca Itzcoatl Tezcatlipoca</span><span>Christopher Stevens</span><span>David Boynton</span
-          ><span><a href="https://www.linadib.com/" target="_blank" rel="noopener" data-ar="لينا ديب">Lina Dib</a></span
-          ><span><a href="https://dotsimulate.com/" target="_blank" rel="noopener">dotsimulate</a></span
-          ><span data-ar="دي جي سعيد">DJ Sayeed</span><span>Wane Manual</span><span>Evan Coleman</span>
-        </div>
       </div>
     </div>
     <script>
@@ -790,17 +747,6 @@
           zh: "点击任意位置开启声音",
           ja: "どこかをクリックすると音声が流れます",
         };
-        const THANKS = {
-          en: "Special thanks:",
-          es: "Agradecimientos especiales:",
-          fr: "Remerciements particuliers :",
-          ru: "Особая благодарность:",
-          de: "Besonderer Dank:",
-          ar: "شكر خاص:",
-          zh: "特别感谢：",
-          ja: "スペシャルサンクス：",
-        };
-        const thanksHead = titleEl.querySelector(".thanks b");
         const premiereEl = titleEl.querySelector(".premiere");
         const PREMIERE = {
           en: 'Shown at the premiere of <a href="https://www.artclubhtx.com/exhibit/a-separate-reality" target="_blank" rel="noopener">ÅRT ĈLUB</a> from November 2024 - May 2026.',
@@ -835,17 +781,15 @@
         window.markLang = markLang;
         statementEl.innerHTML = STATEMENT[lang];
         premiereEl.innerHTML = PREMIERE[lang];
-        thanksHead.textContent = THANKS[lang];
         markLang(statementEl, lang);
         markLang(premiereEl, lang);
-        markLang(thanksHead, lang);
         applyLangChrome();
         // Chinese / Japanese characters scramble through other characters of the same text (not Latin letters)
         const isCJK = (ch) => /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/.test(ch);
         const CJK_POOLS = {};
         function cjkPool(l) {
           if (!CJK_POOLS[l]) {
-            const src = (STATEMENT[l] || "") + (PREMIERE[l] || "") + (THANKS[l] || "") + (HINT[l] || "");
+            const src = (STATEMENT[l] || "") + (PREMIERE[l] || "") + (HINT[l] || "");
             CJK_POOLS[l] = [...new Set([...src].filter((ch) => isCJK(ch) && !/[\u3000-\u303f\uff00-\uffef]/.test(ch)))];
           }
           return CJK_POOLS[l].length ? CJK_POOLS[l] : null;
@@ -1070,32 +1014,6 @@
         let statementChars = split(statementEl).concat(split(premiereEl)),
           statementLang = lang,
           swapping = false;
-        // the special-thanks heading is split on its own (it gets translated); the names are split separately
-        let thanksHeadChars = split(thanksHead),
-          thanksLang = lang,
-          swappingThanks = false;
-        // the names sit in a 2-column grid: drop the source-formatting whitespace between them (and trim inside each
-        // name), otherwise every space would become its own typed span and an extra grid cell
-        const namesEl = titleEl.querySelector(".thanks .names");
-        for (const name of namesEl.children)
-          name.innerHTML = name.innerHTML
-            .replace(/\s+/g, " ")
-            .replace(/>\s+|\s+</g, (m) => m.trim())
-            .trim();
-        for (const n of [...namesEl.childNodes]) if (n.nodeType === 3) n.remove();
-        // the names stay as written, except that Arabic names (data-ar) are written in Arabic script on the Arabic page
-        const NAMES_HTML = namesEl.innerHTML;
-        function splitNames(l) {
-          namesEl.innerHTML = NAMES_HTML;
-          if (l === "ar")
-            for (const el of namesEl.querySelectorAll("[data-ar]")) {
-              el.textContent = el.dataset.ar;
-              markLang(el, "ar");
-            }
-          return split(namesEl);
-        }
-        let nameChars = splitNames(lang);
-        const thanksChars = thanksHeadChars.concat(nameChars);
         let titleRun = null; // the title keeps running (re-randomizing); kept so a language switch can restart it
         titleEl.classList.add("typing");
 
@@ -1177,28 +1095,13 @@
             }); // catch a further switch
           });
         }
-        function swapThanks() {
-          if (swappingThanks || !window.thanksTyped || thanksLang === lang) return;
-          swappingThanks = true;
-          dissolve(thanksHeadChars.concat(nameChars)).then(() => {
-            thanksLang = lang;
-            thanksHead.textContent = THANKS[lang];
-            markLang(thanksHead, lang);
-            thanksHeadChars = split(thanksHead);
-            nameChars = splitNames(lang);
-            freeze(thanksHeadChars.concat(nameChars));
-            run(thanksHeadChars.concat(nameChars), TEXT_STEP_MS).typed.then(() => {
-              swappingThanks = false;
-              swapThanks();
-            });
-          });
-        }
-        // Language switch once everything has typed in: ALL the text (title, statement + premiere, section credit,
-        // special thanks) dissolves together, then it is rewritten from top to bottom in the new language, exactly
+        // Language switch once everything has typed in: ALL the text (title, statement + premiere, section
+        // credit) dissolves together, then it is rewritten from top to bottom in the new language, exactly
         // like the first page load. (A switch while the page is still typing in is caught up block by block instead.)
-        let relangBusy = false;
+        let allTyped = false,
+          relangBusy = false;
         function waitForCredit(then) {
-          // the special thanks waits for the section credit above it to type
+          // once the section credit has typed (or straight away if no section is showing)
           (function check() {
             if (!window.creditActive || window.creditTyped) then();
             else setTimeout(check, 50);
@@ -1210,7 +1113,7 @@
           window.statementDone = 0;
           window.creditTyped = false; // the credit (3D page script) re-types after the statement
           if (titleRun) titleRun.cancel();
-          dissolve(titleChars.concat(statementChars, thanksHeadChars, nameChars)).then(() => {
+          dissolve(titleChars.concat(statementChars)).then(() => {
             for (const c of titleChars) {
               // unchanged text: hide it again to retype it
               c.el.classList.remove("on");
@@ -1219,29 +1122,22 @@
               c.gone = false;
               c.solvedOnce = false;
             }
-            statementLang = thanksLang = lang;
+            statementLang = lang;
             statementEl.innerHTML = STATEMENT[lang];
             premiereEl.innerHTML = PREMIERE[lang];
             markLang(statementEl, lang);
             markLang(premiereEl, lang);
             statementChars = split(statementEl).concat(split(premiereEl));
             freeze(statementChars);
-            thanksHead.textContent = THANKS[lang];
-            markLang(thanksHead, lang);
-            thanksHeadChars = split(thanksHead);
-            nameChars = splitNames(lang);
-            freeze(thanksHeadChars.concat(nameChars));
             titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE);
             titleRun.typed
               .then(() => run(statementChars, TEXT_STEP_MS).typed)
               .then(() => {
                 window.statementDone = performance.now();
-                waitForCredit(() =>
-                  run(thanksHeadChars.concat(nameChars), TEXT_STEP_MS).typed.then(() => {
-                    relangBusy = false;
-                    if (statementLang !== lang) relang(); // switched again while this was typing
-                  }),
-                );
+                waitForCredit(() => {
+                  relangBusy = false;
+                  if (statementLang !== lang) relang(); // switched again while this was typing
+                });
               });
           });
         }
@@ -1252,11 +1148,8 @@
             localStorage.setItem("lang", l);
           } catch (e) {}
           applyLangChrome();
-          if (window.thanksTyped) relang();
-          else {
-            swapStatement();
-            swapThanks();
-          }
+          if (allTyped && !swapping) relang();
+          else swapStatement();
           window.dispatchEvent(new Event("langchange")); // the section credit (3D page script) dissolves + re-types too
         }
         // language button opens a menu to pick from (instead of cycling)
@@ -1309,7 +1202,6 @@
         Promise.all([ready, new Promise((r) => setTimeout(r, WAIT_MS))]).then(() => {
           freeze(titleChars);
           freeze(statementChars);
-          freeze(thanksChars);
           titleEl.classList.remove("typing");
           // each block starts as soon as the one above has finished TYPING (its letters may still be scrambling)
           titleRun = run(titleChars, TITLE_STEP_MS, REROLL_CHANCE, TITLE_SOLVE); // only the title keeps re-randomizing
@@ -1318,13 +1210,7 @@
             .then(() => {
               window.statementDone = performance.now(); // lets the credit start
               swapStatement(); // in case the language was switched while it was still typing
-              // special thanks types next: once the section credit has typed (or straight away if no section is showing)
-              waitForCredit(() =>
-                run(thanksChars, TEXT_STEP_MS).typed.then(() => {
-                  window.thanksTyped = performance.now();
-                  swapThanks();
-                }),
-              );
+              waitForCredit(() => (allTyped = true));
             });
         });
       })();
@@ -1813,7 +1699,8 @@
       if (!MOBILE) {
         const at = (e) => {
           const over = e.target === r.domElement || (e.target instanceof Element && e.target.closest("#title"));
-          fluidMouse = over && (e.pointerType === "mouse" || e.buttons) ? { clientX: e.clientX, clientY: e.clientY } : null;
+          fluidMouse =
+            over && (e.pointerType === "mouse" || e.buttons) ? { clientX: e.clientX, clientY: e.clientY } : null;
         };
         for (const ev of ["pointermove", "pointerdown", "pointerup"]) addEventListener(ev, at);
         addEventListener("pointercancel", () => (fluidMouse = null));
@@ -2113,7 +2000,13 @@
       // ---- record-player play/pause: the video (and its pitch) winds down to a stop, and winds back up ----
       // playbackRate is ramped with pitch preservation OFF, so the sound drops / rises in pitch like a vinyl record.
       // minRate: the tape winds down to a dead stop; an ordinary <video> only to 0.0625, the slowest rate browsers allow
-      const VINYL = { stopMs: 2200, startMs: 1500, get minRate() { return tape ? 0 : 0.0625; } };
+      const VINYL = {
+        stopMs: 2200,
+        startMs: 1500,
+        get minRate() {
+          return tape ? 0 : 0.0625;
+        },
+      };
       const vinyl = { dir: 0, raf: 0 }; // dir: -1 winding down, +1 winding up, 0 idle
       function setPitchFree(v) {
         v.preservesPitch = false;
@@ -2397,7 +2290,7 @@
             });
           }
         }
-        window.creditActive = idx >= 0; // is a section credit showing (the special thanks waits for it to type)
+        window.creditActive = idx >= 0; // is a section credit showing
         if (dissolving || idx < 0) return;
         if (creditBuilt !== idx) {
           buildCredit(SECTIONS[idx]);
@@ -2410,7 +2303,7 @@
         creditRun = window.TypeScramble.run(creditChars, window.TypeScramble.TEXT_STEP_MS); // every 1/60 s
         creditRun.typed.then(() => {
           window.creditTyped = true;
-        }); // the special thanks below waits for this
+        });
       }
       window.addEventListener("langchange", () => {
         if (creditRun) {

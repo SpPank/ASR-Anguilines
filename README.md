@@ -1,7 +1,7 @@
 # ASR Anguilines
 
-Interactive web presentation of *A Separate Reality (Anguilines)*: the 1920×2400 video projected onto a wall and
-floor in a 3D room (three.js), with the artist statement, section credits and special thanks typed out beside it in
+Interactive web presentation of _A Separate Reality (Anguilines)_: the 1920×2400 video projected onto a wall and
+floor in a 3D room (three.js), with the artist statement and section credits typed out beside it in
 eight languages. Phones get the video flat at screen width instead of the 3D room.
 
 ## Run locally
